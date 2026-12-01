@@ -366,6 +366,10 @@ public class RepairDbContext : DbContext
                     "[FileSizeBytes] > 0 AND [FileSizeBytes] <= 20971520");
 
                 table.HasCheckConstraint(
+                    "CK_Attachments_ImageDataLength",
+                    "[ImageData] IS NULL OR DATALENGTH([ImageData]) = [FileSizeBytes]");
+
+                table.HasCheckConstraint(
                     "CK_Attachments_Purpose",
                     "[Purpose] IN (0, 1, 2)");
             });
@@ -381,6 +385,9 @@ public class RepairDbContext : DbContext
                 .WithMany()
                 .HasForeignKey(x => x.UploadedByUserId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.Property(x => x.ImageData)
+                .HasColumnType("varbinary(max)");
 
             entity.Property(x => x.FilePath)
                 .HasMaxLength(500)

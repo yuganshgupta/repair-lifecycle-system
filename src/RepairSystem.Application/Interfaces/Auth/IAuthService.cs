@@ -15,6 +15,7 @@ public interface IAuthService
     Task<IReadOnlyList<AdminUserDto>> GetUsersAsync();
 
     Task<UserUpdateResult> UpdateUserAsync(
+    int requestingAdminId,
     int userId,
     UpdateUserRequestDto request);
 

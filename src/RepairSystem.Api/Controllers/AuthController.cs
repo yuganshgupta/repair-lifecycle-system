@@ -125,13 +125,19 @@ public class AuthController : ControllerBase
     int userId,
     [FromBody] UpdateUserRequestDto request)
     {
+        var adminIdValue = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!int.TryParse(adminIdValue, out var adminId) || adminId <= 0)
+            return Unauthorized();
+
         var result = await _authService.UpdateUserAsync(
+            adminId,
             userId,
             request);
 
         return result switch
         {
             UserUpdateResult.Updated => NoContent(),
+            UserUpdateResult.Forbidden => Forbid(),
 
             UserUpdateResult.NotFound => NotFound(new
             {

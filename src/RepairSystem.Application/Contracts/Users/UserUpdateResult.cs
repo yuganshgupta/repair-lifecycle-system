@@ -7,5 +7,6 @@ public enum UserUpdateResult
     EmailAlreadyExists,
     InvalidRole,
     CannotDemoteLastActiveAdmin,
-    HasOpenComplaints
+    HasOpenComplaints,
+    Forbidden
 }

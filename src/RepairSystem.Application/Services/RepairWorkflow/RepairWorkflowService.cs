@@ -298,6 +298,14 @@ public sealed class RepairWorkflowService
         Attachment attachment,
         CancellationToken ct)
     {
+        if (attachment.ImageData is null ||
+            attachment.ImageData.LongLength != attachment.FileSizeBytes ||
+            attachment.FileSizeBytes <= 0 || attachment.FileSizeBytes > MaxFileBytes)
+        {
+            throw new WorkflowException(WorkflowError.Invalid,
+                "Image data does not match the declared file size.");
+        }
+
         await _repository.AddAttachmentAsync(attachment, ct);
 
         return MapEvidence(attachment);
@@ -311,11 +319,7 @@ public sealed class RepairWorkflowService
     {
         await GetContextAsync(complaintId, userId, ct);
 
-        var attachments = await _repository
-            .GetAttachmentsAsync(complaintId, ct);
-
-        return attachments.SingleOrDefault(
-            x => x.AttachmentId == attachmentId)
+        return await _repository.GetAttachmentAsync(complaintId, attachmentId, ct)
             ?? throw new WorkflowException(
                 WorkflowError.NotFound,
                 "Attachment not found.");

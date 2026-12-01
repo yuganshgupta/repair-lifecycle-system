@@ -46,6 +46,9 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.Property<long>("FileSizeBytes")
                         .HasColumnType("bigint");
 
+                    b.Property<byte[]>("ImageData")
+                        .HasColumnType("varbinary(max)");
+
                     b.Property<int>("Purpose")
                         .HasColumnType("int");
 
@@ -64,6 +67,8 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.ToTable("Attachments", null, t =>
                         {
                             t.HasCheckConstraint("CK_Attachments_FileSize", "[FileSizeBytes] > 0 AND [FileSizeBytes] <= 20971520");
+
+                            t.HasCheckConstraint("CK_Attachments_ImageDataLength", "[ImageData] IS NULL OR DATALENGTH([ImageData]) = [FileSizeBytes]");
 
                             t.HasCheckConstraint("CK_Attachments_Purpose", "[Purpose] IN (0, 1, 2)");
                         });

@@ -16,6 +16,9 @@ public class Attachment
 
     public string FilePath { get; set; } = string.Empty;
 
+    // Null only for legacy filesystem evidence.
+    public byte[]? ImageData { get; set; }
+
     public long FileSizeBytes { get; set; }
 
     public string ContentType { get; set; } = string.Empty;

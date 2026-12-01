@@ -33,7 +33,8 @@ using System.Security.Claims;
 
 
 // start the API and load its configuration
-var builder = WebApplication.CreateBuilder(args);
+var importLegacyPhotos = args.Contains("--import-legacy-photos", StringComparer.Ordinal);
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg != "--import-legacy-photos").ToArray());
 
 // Configure Serilog for API diagnostic logging.
 var logDirectory = Path.Combine(
@@ -342,6 +343,15 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<RepairSystem.Application.Services.Assignments.TicketAssignmentService>();
 
 var app = builder.Build();
+
+if (importLegacyPhotos)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var db = scope.ServiceProvider.GetRequiredService<RepairDbContext>();
+    var directory = Path.Combine(app.Environment.ContentRootPath, "App_Data", "attachments");
+    Environment.ExitCode = await RepairSystem.Api.Evidence.LegacyPhotoImporter.RunAsync(db, directory);
+    return;
+}
 
 app.UseSerilogRequestLogging(options =>
 {

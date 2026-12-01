@@ -840,6 +840,9 @@ public sealed class ComplaintServiceTests
             return Task.CompletedTask;
         }
 
+        public Task SaveProfileChangesAsync(User user, int actorUserId, string actorName)
+            => throw new NotSupportedException();
+
         public bool HasOpenComplaints { get; set; }
 
         public Task<bool> HasOpenComplaintsAsync(int userId, UserRole role)

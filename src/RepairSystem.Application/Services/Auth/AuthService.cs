@@ -137,12 +137,14 @@ public class AuthService : IAuthService
     }
 
     public Task<UserUpdateResult> UpdateUserAsync(
-        int userId, UpdateUserRequestDto request) =>
-        _userRepository.ExecuteAccountChangeAsync(() => UpdateUserCoreAsync(userId, request));
+        int requestingAdminId, int userId, UpdateUserRequestDto request) =>
+        _userRepository.ExecuteAccountChangeAsync(() =>
+            UpdateUserCoreAsync(requestingAdminId, userId, request));
 
     private async Task<UserUpdateResult> UpdateUserCoreAsync(
-        int userId, UpdateUserRequestDto request)
+        int requestingAdminId, int userId, UpdateUserRequestDto request)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(requestingAdminId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(userId);
         ArgumentNullException.ThrowIfNull(request);
 
@@ -159,6 +161,13 @@ public class AuthService : IAuthService
             return UserUpdateResult.InvalidRole;
         }
 
+        // Check the actor again within the account-change transaction and
+        // snapshot the name before editing (the Admin may be editing themselves).
+        var actor = await _userRepository.GetByIdAsync(requestingAdminId);
+        if (actor is null || !actor.IsActive || actor.Role != UserRole.Admin)
+            return UserUpdateResult.Forbidden;
+
+        var actorName = actor.FullName;
         var user = await _userRepository.GetByIdAsync(userId);
 
         if (user is null)
@@ -195,7 +204,7 @@ public class AuthService : IAuthService
         user.Email = email;
         user.Role = role.Value;
 
-        await _userRepository.UpdateAsync(user);
+        await _userRepository.SaveProfileChangesAsync(user, requestingAdminId, actorName);
 
         return UserUpdateResult.Updated;
     }

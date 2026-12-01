@@ -447,26 +447,7 @@
 
                 @if (authState.User.IsInRole("Technician"))
                 {
-                    <section class="rl-dashboard-section">
-                        <div class="card rl-dashboard-card">
-                            <div class="card-header rl-dashboard-card-header">
-                                <h2>Technician dashboard</h2>
-                            </div>
-                            <div class="card-body rl-dashboard-card-body">
-                                <p class="rl-dashboard-card-text">
-                                    Review the repair requests assigned to your account.
-                                </p>
-
-                                <div class="rl-dashboard-actions">
-                                    <MudButton Variant="Variant.Filled"
-                                               Color="Color.Primary"
-                                               Href="/technician/complaints">
-                                        View assigned repairs
-                                    </MudButton>
-                                </div>
-                            </div>
-                        </div>
-                    </section>
+                    <AssignedRepairsPanel />
                 }
 
                 @if (authState.User.IsInRole("Admin"))

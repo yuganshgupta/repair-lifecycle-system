@@ -17,6 +17,9 @@ public interface IUserRepository
 
     Task UpdateAsync(User user);
 
+    // Persist tracked profile edits and their audit event in the same save.
+    Task SaveProfileChangesAsync(User user, int actorUserId, string actorName);
+
     Task<int> CountActiveAdminsAsync();
 
     Task<bool> IsActiveInRoleAsync(int userId, UserRole role, CancellationToken ct);

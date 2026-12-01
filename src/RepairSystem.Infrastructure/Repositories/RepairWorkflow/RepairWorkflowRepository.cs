@@ -53,7 +53,26 @@ public sealed class RepairWorkflowRepository
             .Where(x => x.ComplaintId == complaintId)
             .OrderBy(x => x.UploadedAt)
             .ThenBy(x => x.AttachmentId)
+            .Select(x => new Attachment
+            {
+                AttachmentId = x.AttachmentId,
+                ComplaintId = x.ComplaintId,
+                UploadedByUserId = x.UploadedByUserId,
+                Purpose = x.Purpose,
+                FilePath = x.FilePath,
+                FileSizeBytes = x.FileSizeBytes,
+                ContentType = x.ContentType,
+                UploadedAt = x.UploadedAt
+            })
             .ToListAsync(ct);
+    }
+
+    public Task<Attachment?> GetAttachmentAsync(
+        int complaintId, int attachmentId, CancellationToken ct)
+    {
+        return _context.Attachments.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ComplaintId == complaintId &&
+                x.AttachmentId == attachmentId, ct);
     }
 
     public async Task SaveQuoteChangeAsync(

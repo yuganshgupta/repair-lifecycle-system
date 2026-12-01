@@ -248,7 +248,7 @@ public sealed class AuthServiceTests
         var repository = Account(UserRole.Admin);
         repository.ActiveAdminCount = 1;
         var service = new AuthService(repository, new PasswordHasher<User>());
-        var result = await service.UpdateUserAsync(42, Edit(UserRole.Technician));
+        var result = await service.UpdateUserAsync(99, 42, Edit(UserRole.Technician));
         Assert.AreEqual(UserUpdateResult.CannotDemoteLastActiveAdmin, result);
         Assert.AreEqual(UserRole.Admin, repository.UserToFindById!.Role);
         Assert.IsNull(repository.UpdatedUser);
@@ -259,7 +259,7 @@ public sealed class AuthServiceTests
     {
         var repository = Account(UserRole.Admin);
         var service = new AuthService(repository, new PasswordHasher<User>());
-        Assert.AreEqual(UserUpdateResult.Updated, await service.UpdateUserAsync(42, Edit(UserRole.Technician)));
+        Assert.AreEqual(UserUpdateResult.Updated, await service.UpdateUserAsync(99, 42, Edit(UserRole.Technician)));
         Assert.AreEqual(UserRole.Technician, repository.UpdatedUser!.Role);
     }
 
@@ -269,7 +269,7 @@ public sealed class AuthServiceTests
         var repository = Account(UserRole.Admin);
         repository.ActiveAdminCount = 1;
         var service = new AuthService(repository, new PasswordHasher<User>());
-        Assert.AreEqual(UserUpdateResult.Updated, await service.UpdateUserAsync(42, Edit(UserRole.Admin)));
+        Assert.AreEqual(UserUpdateResult.Updated, await service.UpdateUserAsync(99, 42, Edit(UserRole.Admin)));
     }
 
     [TestMethod]
@@ -280,7 +280,7 @@ public sealed class AuthServiceTests
         var repository = Account(Enum.Parse<UserRole>(role));
         repository.HasOpenComplaints = true;
         var service = new AuthService(repository, new PasswordHasher<User>());
-        Assert.AreEqual(UserUpdateResult.HasOpenComplaints, await service.UpdateUserAsync(42, Edit(UserRole.Admin)));
+        Assert.AreEqual(UserUpdateResult.HasOpenComplaints, await service.UpdateUserAsync(99, 42, Edit(UserRole.Admin)));
         Assert.IsNull(repository.UpdatedUser);
     }
 
@@ -317,6 +317,32 @@ public sealed class AuthServiceTests
         Assert.IsFalse(repository.UpdatedUser!.IsActive);
     }
 
+    [TestMethod]
+    public async Task UpdateUser_RejectsActorWhoIsNoLongerAdmin()
+    {
+        var repository = Account(UserRole.Customer);
+        repository.Actor.Role = UserRole.Technician;
+        var service = new AuthService(repository, new PasswordHasher<User>());
+
+        Assert.AreEqual(UserUpdateResult.Forbidden,
+            await service.UpdateUserAsync(99, 42, Edit(UserRole.Customer)));
+        Assert.IsNull(repository.UpdatedUser);
+        Assert.AreEqual("Test User", repository.UserToFindById!.FullName);
+    }
+
+    [TestMethod]
+    public async Task UpdateUser_SnapshotsActorNameBeforeSelfEdit()
+    {
+        var repository = Account(UserRole.Admin);
+        var service = new AuthService(repository, new PasswordHasher<User>());
+
+        Assert.AreEqual(UserUpdateResult.Updated,
+            await service.UpdateUserAsync(42, 42, Edit(UserRole.Admin)));
+        Assert.AreEqual("Test User", repository.SavedActorName);
+        Assert.AreEqual(42, repository.SavedActorId);
+        Assert.AreEqual("Updated User", repository.UpdatedUser!.FullName);
+    }
+
     private static FakeUserRepository Account(UserRole role) => new()
     {
         UserToFindById = new User { UserId = 42, FullName = "Test User", Email = "test@example.com", Role = role, IsActive = true }
@@ -338,6 +364,13 @@ public sealed class AuthServiceTests
         public User? UserToFindById { get; set; }
 
         public User? UpdatedUser { get; private set; }
+
+        public User Actor { get; } = new()
+        {
+            UserId = 99, FullName = "Editing Admin", Role = UserRole.Admin, IsActive = true
+        };
+        public string? SavedActorName { get; private set; }
+        public int? SavedActorId { get; private set; }
 
         public Task<bool> EmailExistsAsync(string email)
         {
@@ -363,6 +396,9 @@ public sealed class AuthServiceTests
 
         public Task<User?> GetByIdAsync(int userId)
         {
+            if (userId == Actor.UserId)
+                return Task.FromResult<User?>(Actor);
+
             var user = UserToFindById?.UserId == userId
                 ? UserToFindById
                 : null;
@@ -375,6 +411,13 @@ public sealed class AuthServiceTests
             UpdatedUser = user;
 
             return Task.CompletedTask;
+        }
+
+        public Task SaveProfileChangesAsync(User user, int actorUserId, string actorName)
+        {
+            SavedActorId = actorUserId;
+            SavedActorName = actorName;
+            return UpdateAsync(user);
         }
 
         public int ActiveAdminCount { get; set; } = 2;

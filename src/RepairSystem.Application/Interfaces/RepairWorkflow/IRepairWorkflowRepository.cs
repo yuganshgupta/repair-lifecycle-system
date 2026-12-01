@@ -17,6 +17,10 @@ public interface IRepairWorkflowRepository
     Task<IReadOnlyList<Attachment>> GetAttachmentsAsync(
         int complaintId, CancellationToken ct);
 
+    // Lists metadata only; binary data is loaded for one authorized attachment.
+    Task<Attachment?> GetAttachmentAsync(
+        int complaintId, int attachmentId, CancellationToken ct);
+
     Task SaveQuoteChangeAsync(
         Quote quote,
         bool isNew,

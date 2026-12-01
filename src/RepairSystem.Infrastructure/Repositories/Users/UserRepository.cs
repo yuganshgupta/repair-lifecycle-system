@@ -1,4 +1,5 @@
 ﻿using System.Data;
+using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using RepairSystem.Application.Contracts.Users;
@@ -51,11 +52,51 @@ public class UserRepository : IUserRepository
     public async Task<User?> GetByIdAsync(int userId)
     {
         return await _context.Users
+            .AsTracking()
             .SingleOrDefaultAsync(user => user.UserId == userId);
     }
 
     public async Task UpdateAsync(User user)
     {
+        await _context.SaveChangesAsync();
+    }
+
+    public async Task SaveProfileChangesAsync(User user, int actorUserId, string actorName)
+    {
+        _context.ChangeTracker.DetectChanges();
+        var entry = _context.Entry(user);
+        if (entry.State is not (EntityState.Unchanged or EntityState.Modified))
+            throw new InvalidOperationException("Profile edits require an existing tracked user.");
+
+        // Explicit allowlist: never serialize the entity or credentials.
+        var changes = new[] { nameof(User.FullName), nameof(User.Email), nameof(User.Role) }
+            .Select(name => entry.Property(name))
+            .Where(property => property.IsModified)
+            .Select(property => new
+            {
+                Property = property.Metadata.Name,
+                PreviousValue = property.OriginalValue?.ToString(),
+                NewValue = property.CurrentValue?.ToString()
+            })
+            .ToArray();
+
+        if (changes.Length == 0)
+            return;
+
+        var activity = BusinessActivityEvent.Create(
+            BusinessActivityType.UserDetailsUpdated,
+            actorName,
+            nameof(UserRole.Admin),
+            "User details updated",
+            $"Updated user {user.UserId}: {string.Join(", ", changes.Select(change => change.Property))}.",
+            actorUserId: actorUserId,
+            targetUserId: user.UserId,
+            targetUserName: user.FullName,
+            detailsJson: JsonSerializer.Serialize(changes));
+
+        _context.BusinessActivityEvents.Add(activity);
+        // The profile and its event are committed together by the existing
+        // serializable account-change transaction.
         await _context.SaveChangesAsync();
     }
 

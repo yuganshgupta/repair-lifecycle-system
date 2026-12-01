@@ -1,5 +1,6 @@
 ﻿
 using System.Security.Claims;
+using RepairSystem.Api.Evidence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RepairSystem.Application.Contracts.RepairWorkflow;
@@ -119,17 +120,8 @@ public sealed class RepairWorkflowController : ControllerBase
                 });
             }
 
-            var isPng = header.SequenceEqual(new byte[]
-            {
-                137, 80, 78, 71, 13, 10, 26, 10
-            });
-
-            var isJpeg =
-                header[0] == 255 &&
-                header[1] == 216 &&
-                header[2] == 255;
-
-            if (!isPng && !isJpeg)
+            var contentType = PhotoFile.DetectContentType(header);
+            if (contentType is null)
             {
                 return BadRequest(new
                 {
@@ -137,70 +129,26 @@ public sealed class RepairWorkflowController : ControllerBase
                 });
             }
 
-            var contentType = isPng
-                ? "image/png"
-                : "image/jpeg";
-
             var fileKey = Guid.NewGuid().ToString("N") +
-                (isPng ? ".png" : ".jpg");
+                (contentType == "image/png" ? ".png" : ".jpg");
 
-            var attachment = await _service
-                .PrepareAttachmentAsync(
-                    complaintId,
-                    userId,
-                    purpose,
-                    fileKey,
-                    contentType,
-                    file.Length,
-                    ct);
+            var attachment = await _service.PrepareAttachmentAsync(
+                complaintId, userId, purpose, fileKey, contentType, file.Length, ct);
 
-            Directory.CreateDirectory(StorageDirectory);
-
-            var path = Path.Combine(
-                StorageDirectory, fileKey);
-
-            try
+            // Allocate at most the validated upload size, not an unbounded buffer.
+            var bytes = new byte[(int)file.Length];
+            header.CopyTo(bytes, 0);
+            var remaining = bytes.Length - header.Length;
+            var bytesRead = await input.ReadAtLeastAsync(bytes.AsMemory(header.Length),
+                remaining, throwOnEndOfStream: false, cancellationToken: ct);
+            if (bytesRead != remaining || await input.ReadAsync(new byte[1], ct) != 0)
             {
-                await using (var output = new FileStream(
-                    path,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None))
-                {
-                    await output.WriteAsync(header, ct);
-                    await input.CopyToAsync(output, ct);
-
-                    if (output.Length != file.Length ||
-                        output.Length > MaxFileBytes)
-                    {
-                        throw new WorkflowException(
-                            WorkflowError.Invalid,
-                            "Invalid file size.");
-                    }
-                }
-
-                var result = await _service
-                    .SaveAttachmentAsync(attachment, ct);
-
-                return StatusCode(201, result);
+                return BadRequest(new { message = "Invalid file size." });
             }
-            catch
-            {
-                try
-                {
-                    System.IO.File.Delete(path);
-                }
-                catch (IOException)
-                {
-                    // Cleanup may need operator intervention.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Preserve the original failure.
-                }
 
-                throw;
-            }
+            attachment.ImageData = bytes;
+            var result = await _service.SaveAttachmentAsync(attachment, ct);
+            return StatusCode(201, result);
         });
     }
 
@@ -215,6 +163,14 @@ public sealed class RepairWorkflowController : ControllerBase
             var attachment = await _service.GetAttachmentAsync(
                 complaintId, attachmentId, userId, ct);
 
+            if (attachment.ImageData is { } bytes)
+            {
+                Response.Headers.CacheControl = "no-store";
+                Response.Headers["X-Content-Type-Options"] = "nosniff";
+                return File(bytes, attachment.ContentType);
+            }
+
+            // Existing files remain readable until an operator imports them.
             var key = attachment.FilePath;
 
             if (Path.GetFileName(key) != key ||

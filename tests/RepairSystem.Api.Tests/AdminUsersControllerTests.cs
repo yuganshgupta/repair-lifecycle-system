@@ -208,11 +208,24 @@ public sealed class AdminUsersControllerTests
 
         Assert.AreEqual(1, factory.FakeAuthService.UpdateUserCallCount);
         Assert.AreEqual(42, factory.FakeAuthService.LastUpdatedUserId);
+        Assert.AreEqual(1, factory.FakeAuthService.LastUpdateRequestingAdminId);
 
         Assert.IsNotNull(factory.FakeAuthService.LastUpdateRequest);
         Assert.AreEqual(
             "Updated Customer",
             factory.FakeAuthService.LastUpdateRequest.FullName);
+    }
+
+    [TestMethod]
+    public async Task UpdateUser_Returns403_WhenActorIsNoLongerAuthorized()
+    {
+        using var factory = new RepairApiFactory();
+        using var client = CreateAuthenticatedClient(factory, "Admin");
+        factory.FakeAuthService.UpdateResult = UserUpdateResult.Forbidden;
+
+        var response = await client.PutAsJsonAsync($"{Endpoint}/42", ValidUpdateRequest());
+
+        Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [TestMethod]

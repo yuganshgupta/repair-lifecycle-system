@@ -20,6 +20,8 @@ public sealed class FakeAuthService : IAuthService
 
     public int? LastUpdatedUserId { get; private set; }
 
+    public int? LastUpdateRequestingAdminId { get; private set; }
+
     public UpdateUserRequestDto? LastUpdateRequest { get; private set; }
 
     public UserUpdateResult UpdateResult { get; set; }
@@ -58,12 +60,14 @@ public sealed class FakeAuthService : IAuthService
     }
 
     public Task<UserUpdateResult> UpdateUserAsync(
+    int requestingAdminId,
     int userId,
     UpdateUserRequestDto request)
     {
         UpdateUserCallCount++;
 
         LastUpdatedUserId = userId;
+        LastUpdateRequestingAdminId = requestingAdminId;
         LastUpdateRequest = request;
 
         return Task.FromResult(UpdateResult);
