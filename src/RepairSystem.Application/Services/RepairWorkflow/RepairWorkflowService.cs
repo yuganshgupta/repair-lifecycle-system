@@ -83,10 +83,12 @@ public sealed class RepairWorkflowService
             var attachments = await _repository
                 .GetAttachmentsAsync(complaintId, ct);
 
+            // Evidence belongs to the complaint, not its current assignee.
+            // Upload authorization already restricts this purpose to the
+            // assigned technician during diagnosis. Keep original authorship.
             var hasProof = attachments.Any(x =>
-                x.Purpose ==
-                    AttachmentPurpose.WarrantyRejectionProof &&
-                x.UploadedByUserId == userId);
+                x.ComplaintId == complaintId &&
+                x.Purpose == AttachmentPurpose.WarrantyRejectionProof);
 
             if (!hasProof)
             {
