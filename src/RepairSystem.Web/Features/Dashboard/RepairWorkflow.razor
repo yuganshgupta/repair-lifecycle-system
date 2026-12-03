@@ -270,19 +270,19 @@
                               @bind="_diagnosticFindings">
                     </textarea>
 
-                    <div class="form-check mb-3">
-                        <input type="checkbox"
-                               class="form-check-input"
-                               id="warranty-valid"
-                               @bind="_isWarrantyValid" />
+                    <label class="form-label" for="warranty-assessment">
+                        Warranty assessment (required)
+                    </label>
+                    <select id="warranty-assessment"
+                            class="form-select mb-3"
+                            @bind="_warrantySelection"
+                            disabled="@_busy">
+                        <option value="">Select warranty assessment</option>
+                        <option value="valid">Fully covered by warranty</option>
+                        <option value="invalid">Not covered by warranty</option>
+                    </select>
 
-                        <label class="form-check-label"
-                               for="warranty-valid">
-                            Repair is fully covered by warranty
-                        </label>
-                    </div>
-
-                    @if (!_isWarrantyValid)
+                    @if (WarrantyAssessment == false)
                     {
                         <label class="form-label">
                             Warranty rejection reason
@@ -300,7 +300,7 @@
                             ₹@_view.ConfiguredInspectionFee.ToString("N2")
                         </div>
                     }
-                    else
+                    else if (WarrantyAssessment == true)
                     {
                         <div class="alert alert-info">
                             Fully covered warranty items must have
@@ -386,7 +386,7 @@
 
                     <button type="button"
                             class="btn btn-primary"
-                            disabled="@_busy"
+                            disabled="@(_busy || WarrantyAssessment is null)"
                             @onclick="SubmitAsync">
                         Submit quotation
                     </button>
@@ -416,7 +416,15 @@
     private string? _message;
 
     private string _diagnosticFindings = "";
-    private bool _isWarrantyValid;
+    private string _warrantySelection = "";
+    private int? _warrantyComplaintId;
+
+    private bool? WarrantyAssessment => _warrantySelection switch
+    {
+        "valid" => true,
+        "invalid" => false,
+        _ => null
+    };
     private string _warrantyReason = "";
     private string _decisionReason = "";
 
@@ -465,6 +473,13 @@
 
     protected override async Task OnParametersSetAsync()
     {
+        // A warranty assessment is specific to one complaint.
+        if (_warrantyComplaintId != ComplaintId)
+        {
+            _warrantyComplaintId = ComplaintId;
+            _warrantySelection = "";
+        }
+
         var auth = await AuthenticationStateProvider
             .GetAuthenticationStateAsync();
 
@@ -513,15 +528,21 @@
 
     private Task SubmitAsync()
     {
+        if (WarrantyAssessment is not bool isWarrantyValid)
+        {
+            _error = "Select a warranty assessment before submitting.";
+            return Task.CompletedTask;
+        }
+
         return RunAsync(async client =>
         {
             var request = new
             {
                 DiagnosticFindings = _diagnosticFindings,
-                IsWarrantyValid = _isWarrantyValid,
+                IsWarrantyValid = isWarrantyValid,
 
                 WarrantyRejectionReason =
-                    _isWarrantyValid ? null : _warrantyReason,
+                    isWarrantyValid ? null : _warrantyReason,
 
                 Items = _items
             };

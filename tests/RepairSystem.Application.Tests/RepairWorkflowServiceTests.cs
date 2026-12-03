@@ -81,6 +81,69 @@ public sealed class RepairWorkflowServiceTests
         Assert.AreEqual(0, repo.SaveCount);
     }
 
+    [TestMethod]
+    public async Task Quote_NullWarrantyAssessment_IsRejectedEvenWithProof()
+    {
+        var repo = new FakeRepository();
+        repo.AddProof(20);
+        var request = new SubmitQuoteRequest("Damaged connector", null, "Physical damage",
+            new List<QuoteLineRequest> { new(0, "Connector", 1, 500m) });
+
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 300m, Ct));
+
+        Assert.AreEqual(WorkflowError.Invalid, error.Error);
+        Assert.AreEqual("An explicit warranty assessment is required.", error.Message);
+        Assert.AreEqual(ComplaintStatus.InDiagnosis, repo.Ticket.Status);
+        Assert.AreEqual(0, repo.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task Quote_OmittedWarrantyAssessment_IsRejected()
+    {
+        var repo = new FakeRepository();
+        repo.AddProof(20);
+        var request = System.Text.Json.JsonSerializer.Deserialize<SubmitQuoteRequest>(
+            """
+            {"DiagnosticFindings":"Damaged connector","WarrantyRejectionReason":"Physical damage",
+             "Items":[{"ItemType":0,"Description":"Connector","Quantity":1,"UnitPrice":500}]}
+            """)!;
+        Assert.IsNull(request.IsWarrantyValid);
+
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 300m, Ct));
+        Assert.AreEqual(WorkflowError.Invalid, error.Error);
+        Assert.AreEqual(0, repo.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task Quote_ExplicitValidWarranty_DoesNotRequireRejectionProof()
+    {
+        var repo = new FakeRepository();
+        var request = new SubmitQuoteRequest("Covered repair", true, null,
+            new List<QuoteLineRequest> { new(1, "Labour", 1, 0m) });
+
+        var result = await new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 300m, Ct);
+        Assert.IsTrue(result.IsWarrantyValid);
+        Assert.AreEqual(0m, result.EstimatedTotalCost);
+        Assert.AreEqual(0m, result.InspectionFee);
+        Assert.AreEqual(1, repo.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task Quote_ExplicitInvalidWarranty_StillRequiresProofAndFee()
+    {
+        var repo = new FakeRepository();
+        repo.AddProof(20);
+        var request = new SubmitQuoteRequest("Damaged connector", false, "Physical damage",
+            new List<QuoteLineRequest> { new(0, "Connector", 1, 500m) });
+        var result = await new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 300m, Ct);
+        Assert.IsFalse(result.IsWarrantyValid);
+        Assert.AreEqual(300m, result.InspectionFee);
+        Assert.AreEqual(500m, result.EstimatedTotalCost);
+        Assert.AreEqual(1, repo.SaveCount);
+    }
+
     private static Task<QuoteDto> Submit(FakeRepository repo, int actorId) =>
         new RepairWorkflowService(repo).SubmitQuoteAsync(101, actorId,
             new SubmitQuoteRequest("Damaged connector", false, "Physical damage",

@@ -9,7 +9,7 @@ public sealed record QuoteLineRequest(
 
 public sealed record SubmitQuoteRequest(
     string DiagnosticFindings,
-    bool IsWarrantyValid,
+    bool? IsWarrantyValid,
     string? WarrantyRejectionReason,
     List<QuoteLineRequest> Items);
 

@@ -69,6 +69,13 @@ public sealed class RepairWorkflowService
                 "This complaint already has a quotation.");
         }
 
+        if (request.IsWarrantyValid is not bool isWarrantyValid)
+        {
+            throw new WorkflowException(
+                WorkflowError.Invalid,
+                "An explicit warranty assessment is required.");
+        }
+
         if (request.Items is null ||
             request.Items.Count is < 1 or > 100 ||
             request.Items.Any(x => x is null))
@@ -78,7 +85,7 @@ public sealed class RepairWorkflowService
                 "Provide between 1 and 100 valid quotation items.");
         }
 
-        if (!request.IsWarrantyValid)
+        if (!isWarrantyValid)
         {
             var attachments = await _repository
                 .GetAttachmentsAsync(complaintId, ct);
@@ -108,9 +115,9 @@ public sealed class RepairWorkflowService
         var quote = Quote.Create(
             complaintId,
             userId,
-            request.IsWarrantyValid,
+            isWarrantyValid,
             request.WarrantyRejectionReason,
-            request.IsWarrantyValid
+            isWarrantyValid
                 ? 0m
                 : configuredInspectionFee,
             request.DiagnosticFindings,
