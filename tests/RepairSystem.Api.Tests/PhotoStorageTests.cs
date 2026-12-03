@@ -17,9 +17,9 @@ namespace RepairSystem.Api.Tests;
 [TestClass]
 public sealed class PhotoStorageTests
 {
-    // A real tiny PNG. Uploads still use signature validation, not full decoding.
+    // Known-good PNG fixture for full decoding.
     private static byte[] Png() => Convert.FromBase64String(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z1sAAAAASUVORK5CYII=");
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOUS9nHwMDAxMDAwMDAAAAOigFEJGMdqgAAAABJRU5ErkJggg==");
 
     [TestMethod]
     public async Task Upload_SavesExactBytesAndMetadataWithoutCreatingFile()
@@ -51,6 +51,73 @@ public sealed class PhotoStorageTests
         using var input = new MemoryStream(bytes);
         var result = await controller.UploadAttachment(10, 0,
             new FormFile(input, 0, bytes.Length, "file", "fake.png"), default);
+        Assert.IsInstanceOfType<BadRequestObjectResult>(result);
+        Assert.IsNull(repository.Saved);
+    }
+
+    [TestMethod]
+    public async Task Upload_RejectsSignatureOnlyPng()
+    {
+        var bytes = Png()[..8];
+        await AssertRejectedImageAsync(bytes);
+    }
+
+    [TestMethod]
+    public async Task Upload_RejectsTruncatedPng()
+    {
+        await AssertRejectedImageAsync(Png()[..^12]);
+    }
+
+    [TestMethod]
+    public async Task Upload_RejectsPngWithInvalidCompressedData()
+    {
+        var bytes = Png();
+        // Keep signature and IEND, destroy the IDAT zlib header.
+        var idat = bytes.AsSpan().IndexOf(new byte[] { 73, 68, 65, 84 });
+        bytes[idat + 4] = 0;
+        bytes[idat + 5] = 0;
+        await AssertRejectedImageAsync(bytes);
+    }
+
+    [TestMethod]
+    public async Task Upload_RejectsExcessiveDimensions()
+    {
+        await AssertRejectedImageAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAIAEAAAABCAIAAAAW69wJAAAAL0lEQVR4nO3BMQEAAADCoPVPbQlPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgIcBYAQAAbvwGlEAAAAASUVORK5CYII="));
+    }
+
+    [TestMethod]
+    public async Task Upload_RejectsAnimatedPng()
+    {
+        await AssertRejectedImageAsync(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAACAAAAAgAAAAAAAAAAAAEACgAA6FTcAAAAABZJREFUeJxj/M/AwMDAwMTAwMDAwAAADR0BA2rCm+kAAAAaZmNUTAAAAAEAAAACAAAAAgAAAAAAAAAAAAEACgAAcyc21AAAABpmZEFUAAAAAnicY2Rg+M/AwMDEwMDAwMAAAAsfAQM5oA0PAAAAAElFTkSuQmCC"));
+    }
+
+    [TestMethod]
+    public async Task Upload_RejectsTrailingData()
+    {
+        await AssertRejectedImageAsync(Png().Concat(new byte[] { 1, 2, 3 }).ToArray());
+    }
+
+    [TestMethod]
+    public async Task Upload_AcceptsRealJpeg()
+    {
+        var repository = new EvidenceRepository();
+        var controller = CreateController(repository, Path.GetTempPath());
+        var bytes = Convert.FromBase64String("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDmKKKK+zPmj//Z");
+        using var input = new MemoryStream(bytes);
+        var result = await controller.UploadAttachment(10, 0,
+            new FormFile(input, 0, bytes.Length, "file", "evidence.jpg"), default);
+        Assert.AreEqual(201, ((ObjectResult)result).StatusCode.GetValueOrDefault());
+        Assert.AreEqual("image/jpeg", repository.Saved!.ContentType);
+        CollectionAssert.AreEqual(bytes, repository.Saved.ImageData!);
+    }
+
+    private static async Task AssertRejectedImageAsync(byte[] bytes)
+    {
+        var repository = new EvidenceRepository();
+        var controller = CreateController(repository, Path.GetTempPath());
+        using var input = new MemoryStream(bytes);
+        var result = await controller.UploadAttachment(10, 0,
+            new FormFile(input, 0, bytes.Length, "file", "evidence.png"), default);
         Assert.IsInstanceOfType<BadRequestObjectResult>(result);
         Assert.IsNull(repository.Saved);
     }

@@ -82,6 +82,27 @@ public sealed class ComplaintRepository : IComplaintRepository
             .ToListAsync();
     }
 
+    public async Task<bool> HasRepairMilestoneEvidenceAsync(
+        int complaintId, ComplaintStatus currentStatus)
+    {
+        // Use lifecycle history, not UpdatedAt (which also changes on transfer).
+        var enteredAt = await _context.ComplaintStatusHistories.AsNoTracking()
+            .Where(x => x.ComplaintId == complaintId && x.NewStatus == currentStatus)
+            .OrderByDescending(x => x.ChangedAt)
+            .Select(x => (DateTime?)x.ChangedAt)
+            .FirstOrDefaultAsync();
+
+        if (enteredAt is null)
+            return false;
+
+        // SQL EXISTS; no binary payload is returned to the application.
+        return await _context.Attachments.AsNoTracking().AnyAsync(x =>
+            x.ComplaintId == complaintId &&
+            x.Purpose == AttachmentPurpose.RepairProgressProof &&
+            x.ImageData != null &&
+            x.UploadedAt > enteredAt.Value);
+    }
+
     public async Task SaveStatusChangeAsync(
     Complaint complaint,
     ComplaintStatusHistory history,

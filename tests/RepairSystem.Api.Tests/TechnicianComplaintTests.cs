@@ -236,6 +236,24 @@ public sealed class TechnicianComplaintTests
     }
 
 
+    [TestMethod]
+    [DataRow(ComplaintStatus.InRepair, "after quotation approval")]
+    [DataRow(ComplaintStatus.Completed, "after repair started")]
+    public async Task UpdateComplaintStatus_Returns409WithEvidenceInstructions(
+        ComplaintStatus nextStatus, string expectedMessage)
+    {
+        using var factory = new RepairApiFactory();
+        using var client = CreateAuthenticatedClient(factory, "Technician", "200");
+        factory.FakeComplaintService.StatusUpdateResult =
+            TechnicianStatusUpdateResult.MissingMilestoneEvidence;
+
+        var response = await client.PatchAsJsonAsync($"{Endpoint}/101/status",
+            new UpdateTechnicianComplaintStatusRequestDto { NewStatus = nextStatus });
+
+        Assert.AreEqual(HttpStatusCode.Conflict, response.StatusCode);
+        StringAssert.Contains(await response.Content.ReadAsStringAsync(), expectedMessage);
+    }
+
     private static HttpClient CreateAuthenticatedClient(
         RepairApiFactory factory,
         string role,

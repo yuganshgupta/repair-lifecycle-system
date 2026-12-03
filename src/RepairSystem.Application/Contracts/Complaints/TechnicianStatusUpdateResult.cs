@@ -7,5 +7,6 @@ public enum TechnicianStatusUpdateResult
     ComplaintNotFound,
     ComplaintNotAssignedToTechnician,
     InvalidStatus,
-    InvalidTransition
+    InvalidTransition,
+    MissingMilestoneEvidence
 }

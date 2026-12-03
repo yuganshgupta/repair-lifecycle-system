@@ -336,6 +336,8 @@ public sealed class ComplaintServiceTests
             repository,
             userRepository);
 
+        repository.HasMilestoneEvidence = true;
+
         // Act: the technician advances the repair.
         var result = await service.UpdateTechnicianComplaintStatusAsync(
             101,
@@ -373,6 +375,28 @@ public sealed class ComplaintServiceTests
         Assert.AreEqual(1, activity.CustomerId);
     }
 
+
+    [TestMethod]
+    [DataRow(ComplaintStatus.Approved, ComplaintStatus.InRepair)]
+    [DataRow(ComplaintStatus.InRepair, ComplaintStatus.Completed)]
+    public async Task UpdateTechnicianComplaintStatusAsync_RequiresEvidenceBeforeChangingState(
+        ComplaintStatus initialStatus, ComplaintStatus nextStatus)
+    {
+        var complaint = CreateSubmittedComplaint();
+        complaint.Status = initialStatus;
+        complaint.AssignedTechnicianId = 20;
+        var repository = new FakeComplaintRepository { ComplaintToReturn = complaint };
+        var service = new ComplaintService(repository, new FakeUserRepository());
+
+        var result = await service.UpdateTechnicianComplaintStatusAsync(101, 20, nextStatus);
+
+        Assert.AreEqual(TechnicianStatusUpdateResult.MissingMilestoneEvidence, result);
+        Assert.AreEqual(initialStatus, complaint.Status);
+        Assert.AreEqual(initialStatus, repository.RequestedEvidenceStage.GetValueOrDefault());
+        Assert.AreEqual(0, repository.SaveStatusChangeCallCount);
+        Assert.IsNull(repository.SavedStatusHistory);
+        Assert.IsNull(repository.SavedStatusActivity);
+    }
 
     [TestMethod]
     public async Task UpdateTechnicianComplaintStatusAsync_ReturnsNotFound_WhenComplaintDoesNotExist()
@@ -656,6 +680,15 @@ public sealed class ComplaintServiceTests
 
     private sealed class FakeComplaintRepository : IComplaintRepository
     {
+        public bool HasMilestoneEvidence { get; set; }
+        public ComplaintStatus? RequestedEvidenceStage { get; private set; }
+
+        public Task<bool> HasRepairMilestoneEvidenceAsync(int complaintId, ComplaintStatus currentStatus)
+        {
+            RequestedEvidenceStage = currentStatus;
+            return Task.FromResult(HasMilestoneEvidence);
+        }
+
         public Complaint? ComplaintToReturn { get; set; }
 
         public Complaint? SavedComplaint { get; private set; }

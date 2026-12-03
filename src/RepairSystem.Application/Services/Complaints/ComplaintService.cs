@@ -329,6 +329,13 @@ public sealed class ComplaintService : IComplaintService
             return TechnicianStatusUpdateResult.InvalidTransition;
         }
 
+        if ((newStatus is ComplaintStatus.InRepair or ComplaintStatus.Completed) &&
+            !await _complaintRepository.HasRepairMilestoneEvidenceAsync(
+                complaintId, complaint.Status))
+        {
+            return TechnicianStatusUpdateResult.MissingMilestoneEvidence;
+        }
+
         var previousStatus = complaint.Status;
 
         try

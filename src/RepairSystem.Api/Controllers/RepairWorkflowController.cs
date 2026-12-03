@@ -146,6 +146,14 @@ public sealed class RepairWorkflowController : ControllerBase
                 return BadRequest(new { message = "Invalid file size." });
             }
 
+            if (!await PhotoFile.IsDecodableAsync(bytes, contentType, ct))
+            {
+                return BadRequest(new
+                {
+                    message = "Upload a complete, single-frame JPEG or PNG (maximum 8192 pixels per side and 24 megapixels)."
+                });
+            }
+
             attachment.ImageData = bytes;
             var result = await _service.SaveAttachmentAsync(attachment, ct);
             return StatusCode(201, result);

@@ -1,4 +1,5 @@
 ﻿using RepairSystem.Domain.Entities;
+using RepairSystem.Domain.Enums;
 
 namespace RepairSystem.Application.Interfaces.Complaints;
 
@@ -20,6 +21,9 @@ public interface IComplaintRepository
     BusinessActivityEvent activity);
 
     Task<IReadOnlyList<Complaint>> GetUnassignedAsync();
+
+    Task<bool> HasRepairMilestoneEvidenceAsync(
+        int complaintId, ComplaintStatus currentStatus);
 
     Task SaveStatusChangeAsync(
     Complaint complaint,

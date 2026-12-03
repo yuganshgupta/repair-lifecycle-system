@@ -41,7 +41,7 @@ public sealed class TechnicianComplaintsController : ControllerBase
         return Ok(complaints);
     }
 
-    [HttpPatch("{complaintId:int}/status")]
+    [HttpPatch("{complaintId:int:min(1)}/status")]
     public async Task<IActionResult> UpdateComplaintStatus(
         int complaintId,
         [FromBody] UpdateTechnicianComplaintStatusRequestDto request)
@@ -75,6 +75,14 @@ public sealed class TechnicianComplaintsController : ControllerBase
                 BadRequest(new
                 {
                     message = "The requested complaint status is invalid."
+                }),
+
+            TechnicianStatusUpdateResult.MissingMilestoneEvidence =>
+                Conflict(new
+                {
+                    message = request.NewStatus == ComplaintStatus.InRepair
+                        ? "Open Repair Details and upload repair progress proof after quotation approval before starting repair."
+                        : "Open Repair Details and upload new repair progress proof after repair started before completing repair."
                 }),
 
             TechnicianStatusUpdateResult.InvalidTransition =>

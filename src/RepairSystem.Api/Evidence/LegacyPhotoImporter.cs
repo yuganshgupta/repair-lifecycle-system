@@ -39,6 +39,9 @@ internal static class LegacyPhotoImporter
                     Path.GetExtension(key) != (item.ContentType == "image/png" ? ".png" : ".jpg"))
                     throw new InvalidDataException("File signature or length differs from recorded metadata.");
 
+                if (!await PhotoFile.IsDecodableAsync(bytes, item.ContentType, CancellationToken.None))
+                    throw new InvalidDataException("Legacy photograph failed image decoding or dimensions validation. Original retained.");
+
                 // Update only the intended row, and never overwrite a previously imported BLOB.
                 var rows = await db.Attachments.Where(x => x.AttachmentId == item.AttachmentId &&
                     x.ImageData == null && x.FilePath == key && x.FileSizeBytes == item.FileSizeBytes &&
