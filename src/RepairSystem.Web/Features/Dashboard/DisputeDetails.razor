@@ -1,0 +1,7 @@
+@page "/disputes/{ComplaintId:int}"
+@attribute [Authorize(Roles = "Admin,Customer")]
+@rendermode InteractiveServer
+
+<PageTitle>Repair Dispute</PageTitle>
+<DisputePanel @key="ComplaintId" ComplaintId="ComplaintId" />
+@code { [Parameter] public int ComplaintId { get; set; } }

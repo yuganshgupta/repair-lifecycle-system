@@ -25,5 +25,8 @@ public enum BusinessActivityType
     ComplaintCancelled = 14,
     TechnicianClaimed = 15,
     TechnicianTransferred = 16,
-    TechnicianReassigned = 17
+    TechnicianReassigned = 17,
+    ServiceRatesUpdated = 18,
+    DisputeRaised = 19,
+    DisputeResolved = 20
 }

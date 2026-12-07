@@ -273,6 +273,9 @@ builder.Services.AddScoped<
     RepairWorkflowRepository>();
 
 builder.Services.AddScoped<RepairWorkflowService>();
+builder.Services.AddScoped<RepairSystem.Application.Interfaces.ServiceManagement.IServiceManagementRepository,
+    RepairSystem.Infrastructure.Repositories.ServiceManagement.ServiceManagementRepository>();
+builder.Services.AddScoped<RepairSystem.Application.Services.ServiceManagement.ServiceManagementService>();
 
 builder.Services.AddSingleton<
     IAccessTokenGenerator,

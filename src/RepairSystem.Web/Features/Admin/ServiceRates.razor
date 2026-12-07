@@ -1,0 +1,65 @@
+@page "/admin/service-rates"
+@attribute [Authorize(Roles = "Admin")]
+@rendermode InteractiveServer
+@using RepairSystem.Web.Services.ServiceManagement
+@inject ServiceManagementClient Api
+
+<PageTitle>Service Rates</PageTitle>
+<div class="container mt-4 mb-5">
+    <h1>Service Rate Management</h1>
+    <a href="/dashboard" class="btn btn-outline-secondary mb-3">Back to dashboard</a>
+    <p>These settings apply to new quotations. Previously submitted quotations keep their original prices.</p>
+    @if (_error is not null) { <div class="alert alert-danger">@_error</div> }
+    @if (_message is not null) { <div class="alert alert-success">@_message</div> }
+    <button class="btn btn-outline-primary mb-3" disabled="@_busy" @onclick="LoadAsync">Refresh</button>
+    @if (_rate is not null)
+    {
+        <div class="card"><div class="card-body">
+            <label class="form-label" for="inspection-fee">Out-of-warranty inspection fee (₹)</label>
+            <input id="inspection-fee" class="form-control mb-3" type="number" min="0.01" step="0.01" @bind="_inspection" disabled="@_busy" />
+            <label class="form-label" for="labor-rate">Standard labour unit rate (₹)</label>
+            <input id="labor-rate" class="form-control mb-3" type="number" min="0.01" step="0.01" @bind="_labor" disabled="@_busy" />
+            @if (_rate.LaborRate is null) { <p class="text-muted">No standard labour rate has been configured yet.</p> }
+            <button class="btn btn-primary" disabled="@_busy" @onclick="SaveAsync">Save rates</button>
+        </div></div>
+    }
+</div>
+@code {
+    private RateView? _rate;
+    private decimal _inspection;
+    private decimal? _labor;
+    private string? _error, _message;
+    private bool _busy;
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private async Task LoadAsync() => await RunAsync(async () =>
+    {
+        _rate = null;
+        Set(await Api.SendAsync<RateView>(HttpMethod.Get, "rates"));
+    });
+    private async Task SaveAsync()
+    {
+        if (_rate is null || _busy) return;
+        if (_inspection <= 0 || _labor is null or <= 0) { _error = "Enter positive inspection and labour rates."; return; }
+        var body = new { InspectionFee = _inspection, LaborRate = _labor, Revision = _rate.Revision };
+        await RunAsync(async () =>
+        {
+            _rate = null; // require a fresh read if a mutation has an uncertain result
+            Set(await Api.SendAsync<RateView>(HttpMethod.Put, "rates", body));
+            _message = "Service rates saved.";
+        });
+    }
+    private void Set(RateView? rate)
+    {
+        _rate = rate ?? throw new InvalidOperationException("No service rates returned.");
+        _inspection = rate.InspectionFee; _labor = rate.LaborRate;
+    }
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy) return;
+        _busy = true; _error = _message = null;
+        try { await action(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        { _error = ex is InvalidOperationException ? ex.Message : "Request failed. Refresh before trying again."; }
+        finally { _busy = false; }
+    }
+}

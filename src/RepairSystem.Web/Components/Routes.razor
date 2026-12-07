@@ -5,10 +5,10 @@
         <AuthorizeRouteView RouteData="routeData"
                             DefaultLayout="typeof(Layout.MainLayout)">
 
-            <NotAuthorized>
+            <NotAuthorized Context="routeAuthState">
                 <div class="container mt-5">
-                    <h2>Access denied</h2>
-                    <p>You need to sign in or have the required permissions to view this page.</p>
+                    <h2>@(routeAuthState.User.Identity?.IsAuthenticated == true ? "Access denied" : "Sign-in required")</h2>
+                    <p>@(routeAuthState.User.Identity?.IsAuthenticated == true ? "You do not have permission to view this page." : "Your session may have expired. Sign in again to continue.")</p>
                     <a href="/login"
                        target="_top"
                        class="btn btn-primary">

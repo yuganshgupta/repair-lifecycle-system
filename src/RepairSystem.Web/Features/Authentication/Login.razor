@@ -80,6 +80,10 @@
                             Invalid email or password.
                         </div>
                     }
+                    else if (Error == "expired")
+                    {
+                        <div class="alert alert-warning" role="alert">Your session expired. Sign in again to continue.</div>
+                    }
                     else if (Error == "api-unavailable")
                     {
                         <div class="alert alert-danger" role="alert">

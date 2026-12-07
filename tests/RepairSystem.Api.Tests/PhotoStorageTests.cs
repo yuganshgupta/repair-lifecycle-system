@@ -3,7 +3,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using RepairSystem.Api.Controllers;
 using RepairSystem.Application.Interfaces.RepairWorkflow;
@@ -231,7 +230,7 @@ public sealed class PhotoStorageTests
     private static RepairWorkflowController CreateController(EvidenceRepository repository, string root)
     {
         var controller = new RepairWorkflowController(new RepairWorkflowService(repository),
-            new ConfigurationBuilder().Build(), new TestEnvironment { ContentRootPath = root });
+            new TestEnvironment { ContentRootPath = root });
         controller.ControllerContext = new ControllerContext
         {
             HttpContext = new DefaultHttpContext

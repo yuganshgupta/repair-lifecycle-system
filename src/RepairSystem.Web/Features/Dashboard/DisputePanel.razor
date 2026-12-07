@@ -1,0 +1,99 @@
+@implements IDisposable
+@using RepairSystem.Web.Services.ServiceManagement
+@inject ServiceManagementClient Api
+
+<div class="container mt-4 mb-5">
+    <h1>Repair Dispute — #@ComplaintId</h1>
+    <a class="btn btn-outline-secondary me-2 mb-3" href="@($"/repair/{ComplaintId}")">Review repair details</a>
+    <AuthorizeView Roles="Admin"><a class="btn btn-outline-secondary mb-3" href="/admin/disputes">All disputes</a></AuthorizeView>
+    <button class="btn btn-outline-primary ms-2 mb-3" disabled="@_busy" @onclick="LoadAsync">Refresh</button>
+    @if (_error is not null) { <div class="alert alert-danger">@_error</div> }
+    @if (_loaded)
+    {
+        @if (_dispute is null)
+        {
+            <AuthorizeView Roles="Customer">
+                <Authorized>
+                    <p>Raise a concern about the diagnosis or quotation. This does not change your quotation decision or repair status.</p>
+                    <label class="form-label" for="category">Category</label>
+                    <select id="category" class="form-select mb-3" @bind="_category" disabled="@_busy">
+                        <option value="">Select category</option><option>Diagnostic</option><option>Pricing</option>
+                    </select>
+                    <label class="form-label" for="reason">Reason</label>
+                    <textarea id="reason" class="form-control mb-3" maxlength="2000" rows="4" @bind="_reason" disabled="@_busy"></textarea>
+                    <button class="btn btn-primary" disabled="@_busy" @onclick="RaiseAsync">Raise dispute</button>
+                </Authorized>
+                <NotAuthorized><p>No dispute has been raised for this complaint.</p></NotAuthorized>
+            </AuthorizeView>
+        }
+        else
+        {
+            <div class="card mb-3"><div class="card-body">
+                <h5>@_dispute.Category dispute — @(_dispute.ResolvedAtUtc.HasValue ? "Resolved" : "Open")</h5>
+                <p style="white-space:pre-wrap">@_dispute.Reason</p>
+                <p>Raised: @_dispute.RaisedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</p>
+                @if (_dispute.ResolvedAtUtc.HasValue)
+                {
+                    <h5>Resolution</h5><p style="white-space:pre-wrap">@_dispute.Resolution</p>
+                    <p>Resolved: @_dispute.ResolvedAtUtc.Value.ToString("dd MMM yyyy HH:mm") UTC</p>
+                }
+            </div></div>
+            @if (!_dispute.ResolvedAtUtc.HasValue)
+            {
+                <AuthorizeView Roles="Admin">
+                    <p>Record the outcome after reviewing the diagnosis, quotation and evidence. This records the resolution only; it does not rewrite existing financial records.</p>
+                    <label class="form-label" for="resolution">Resolution</label>
+                    <textarea id="resolution" class="form-control mb-3" rows="4" maxlength="2000" @bind="_resolution" disabled="@_busy"></textarea>
+                    <button class="btn btn-primary" disabled="@_busy" @onclick="ResolveAsync">Record resolution</button>
+                </AuthorizeView>
+            }
+        }
+    }
+</div>
+@code {
+    [Parameter] public int ComplaintId { get; set; }
+    private readonly CancellationTokenSource _lifetime = new();
+    private CancellationToken _ct;
+    private DisputeView? _dispute;
+    private bool _loaded, _busy, _disposed;
+    private string _category = "", _reason = "", _resolution = "";
+    private string? _error;
+    private string Path => $"disputes/{ComplaintId}";
+    protected override Task OnInitializedAsync() { _ct = _lifetime.Token; return LoadAsync(); }
+    private Task LoadAsync() => RunAsync(async () =>
+    {
+        _loaded = false;
+        _dispute = await Api.SendAsync<DisputeView>(HttpMethod.Get, Path, ct: _ct);
+        _loaded = true;
+    });
+    private Task RaiseAsync()
+    {
+        if (!_loaded || _dispute is not null || _busy) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(_category) || string.IsNullOrWhiteSpace(_reason))
+        { _error = "Select a category and enter your concern."; return Task.CompletedTask; }
+        return MutateAsync(Path, new { Category = _category, Reason = _reason });
+    }
+    private Task ResolveAsync()
+    {
+        if (!_loaded || _dispute is null || _dispute.ResolvedAtUtc.HasValue || _busy) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(_resolution)) { _error = "Enter the resolution."; return Task.CompletedTask; }
+        return MutateAsync(Path + "/resolve", new { Resolution = _resolution });
+    }
+    private Task MutateAsync(string path, object body) => RunAsync(async () =>
+    {
+        _loaded = false;
+        _dispute = await Api.SendAsync<DisputeView>(HttpMethod.Post, path, body, _ct)
+            ?? throw new InvalidOperationException("No dispute returned. Refresh before retrying.");
+        _loaded = true;
+    });
+    private async Task RunAsync(Func<Task> action)
+    {
+        if (_busy || _disposed) return;
+        _busy = true; _error = null;
+        try { await action(); }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        { if (!_disposed) _error = ex is InvalidOperationException ? ex.Message : "Request failed. Refresh before trying again."; }
+        finally { if (!_disposed) _busy = false; }
+    }
+    public void Dispose() { _disposed = true; _lifetime.Cancel(); _lifetime.Dispose(); }
+}

@@ -11,7 +11,8 @@ public sealed record SubmitQuoteRequest(
     string DiagnosticFindings,
     bool? IsWarrantyValid,
     string? WarrantyRejectionReason,
-    List<QuoteLineRequest> Items);
+    List<QuoteLineRequest> Items,
+    decimal? ExpectedInspectionFee = null);
 
 public sealed record QuoteDecisionRequest(
     bool? Accept,
@@ -49,7 +50,8 @@ public sealed record RepairWorkflowDto(
     string Status,
     decimal ConfiguredInspectionFee,
     QuoteDto? Quote,
-    IReadOnlyList<EvidenceDto> Attachments);
+    IReadOnlyList<EvidenceDto> Attachments,
+    decimal? ConfiguredLaborRate = null);
 
 public enum WorkflowError
 {

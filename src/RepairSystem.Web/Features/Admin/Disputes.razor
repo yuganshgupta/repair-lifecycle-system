@@ -1,0 +1,46 @@
+@page "/admin/disputes"
+@attribute [Authorize(Roles = "Admin")]
+@rendermode InteractiveServer
+@using RepairSystem.Web.Services.ServiceManagement
+@inject ServiceManagementClient Api
+
+<PageTitle>Repair Disputes</PageTitle>
+<div class="container mt-4 mb-5">
+    <h1>Repair Disputes</h1>
+    <a href="/dashboard" class="btn btn-outline-secondary mb-3">Back to dashboard</a>
+    <p>Open disputes appear first. Review repair details before recording a resolution.</p>
+    @if (_error is not null) { <div class="alert alert-danger">@_error</div> }
+    <div class="d-flex gap-2 mb-3">
+        <button class="btn btn-outline-primary" disabled="@_busy" @onclick="() => LoadAsync(_page)">Refresh</button>
+        <button class="btn btn-outline-secondary" disabled="@(_busy || _page == 1)" @onclick="() => LoadAsync(_page - 1)">Previous</button>
+        <span class="align-self-center">Page @_page</span>
+        <button class="btn btn-outline-secondary" disabled="@(_busy || _items.Count < 50)" @onclick="() => LoadAsync(_page + 1)">Next</button>
+    </div>
+    @if (!_busy && _error is null && _items.Count == 0) { <p>No disputes on this page.</p> }
+    @foreach (var item in _items)
+    {
+        <div class="card mb-2"><div class="card-body">
+            <h5>Complaint #@item.ComplaintId — @item.Category</h5>
+            <p>@item.Reason</p>
+            <p class="text-muted">@(item.ResolvedAtUtc.HasValue ? "Resolved" : "Open") · @item.RaisedAtUtc.ToString("dd MMM yyyy HH:mm") UTC</p>
+            <a class="btn btn-outline-primary me-2" href="@($"/repair/{item.ComplaintId}")">Review repair</a>
+            <a class="btn btn-primary" href="@($"/disputes/{item.ComplaintId}")">View dispute</a>
+        </div></div>
+    }
+</div>
+@code {
+    private int _page = 1;
+    private bool _busy;
+    private string? _error;
+    private List<DisputeView> _items = [];
+    protected override Task OnInitializedAsync() => LoadAsync(1);
+    private async Task LoadAsync(int page)
+    {
+        if (_busy) return;
+        _busy = true; _error = null;
+        try { _items = await Api.SendAsync<List<DisputeView>>(HttpMethod.Get, $"disputes?page={page}") ?? []; _page = page; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or InvalidOperationException or System.Text.Json.JsonException)
+        { _items = []; _error = ex is InvalidOperationException ? ex.Message : "Unable to load disputes."; }
+        finally { _busy = false; }
+    }
+}

@@ -144,6 +144,44 @@ public sealed class RepairWorkflowServiceTests
         Assert.AreEqual(1, repo.SaveCount);
     }
 
+    [TestMethod]
+    public async Task Quote_StandardLaborRateAndInspectionFeeAreCaptured()
+    {
+        var repo = new FakeRepository();
+        repo.AddProof(20);
+        var request = new SubmitQuoteRequest("Damaged connector", false, "Physical damage",
+            new List<QuoteLineRequest> { new(1, "Labour", 2, 450m) }, 350m);
+        var result = await new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 350m, Ct, 450m);
+        Assert.AreEqual(350m, result.InspectionFee);
+        Assert.AreEqual(900m, result.EstimatedTotalCost);
+    }
+
+    [TestMethod]
+    public async Task Quote_StaleLaborRateRejected()
+    {
+        var repo = new FakeRepository();
+        repo.AddProof(20);
+        var request = new SubmitQuoteRequest("Damaged connector", false, "Physical damage",
+            new List<QuoteLineRequest> { new(1, "Labour", 1, 400m) });
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 350m, Ct, 450m));
+        Assert.AreEqual(WorkflowError.Conflict, error.Error);
+        Assert.AreEqual(0, repo.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task Quote_StaleInspectionFeeRejected()
+    {
+        var repo = new FakeRepository();
+        repo.AddProof(20);
+        var request = new SubmitQuoteRequest("Damaged connector", false, "Physical damage",
+            new List<QuoteLineRequest> { new(0, "Connector", 1, 500m) }, 300m);
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 350m, Ct, 450m));
+        Assert.AreEqual(WorkflowError.Conflict, error.Error);
+        Assert.AreEqual(0, repo.SaveCount);
+    }
+
     private static Task<QuoteDto> Submit(FakeRepository repo, int actorId) =>
         new RepairWorkflowService(repo).SubmitQuoteAsync(101, actorId,
             new SubmitQuoteRequest("Damaged connector", false, "Physical damage",

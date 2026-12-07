@@ -22,7 +22,8 @@ public sealed class RepairWorkflowService
         int complaintId,
         int userId,
         decimal inspectionFee,
-        CancellationToken ct)
+        CancellationToken ct,
+        decimal? configuredLaborRate = null)
     {
         var (_, complaint) = await GetContextAsync(
             complaintId, userId, ct);
@@ -39,7 +40,7 @@ public sealed class RepairWorkflowService
             complaint.Status.ToString(),
             inspectionFee,
             quote is null ? null : MapQuote(quote),
-            attachments.Select(MapEvidence).ToList());
+            attachments.Select(MapEvidence).ToList(), configuredLaborRate);
     }
 
     public async Task<QuoteDto> SubmitQuoteAsync(
@@ -47,7 +48,8 @@ public sealed class RepairWorkflowService
         int userId,
         SubmitQuoteRequest request,
         decimal configuredInspectionFee,
-        CancellationToken ct)
+        CancellationToken ct,
+        decimal? configuredLaborRate = null)
     {
         var (actor, complaint) = await GetContextAsync(
             complaintId, userId, ct);
@@ -83,6 +85,16 @@ public sealed class RepairWorkflowService
             throw new WorkflowException(
                 WorkflowError.Invalid,
                 "Provide between 1 and 100 valid quotation items.");
+        }
+
+        if (!isWarrantyValid && request.ExpectedInspectionFee is decimal expected && expected != configuredInspectionFee)
+            throw new WorkflowException(WorkflowError.Conflict, "Inspection fee changed. Refresh repair details before submitting.");
+
+        if (!isWarrantyValid && configuredLaborRate is decimal rate &&
+            request.Items.Any(x => x.ItemType == (int)QuoteItemType.Labor && x.UnitPrice != rate))
+        {
+            throw new WorkflowException(WorkflowError.Conflict,
+                "Labour rates have changed or do not match the standard rate. Refresh repair details and update labour prices.");
         }
 
         if (!isWarrantyValid)

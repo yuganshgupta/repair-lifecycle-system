@@ -413,6 +413,86 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.ToTable("RefreshTokens");
                 });
 
+            modelBuilder.Entity("RepairSystem.Domain.Entities.RepairDispute", b =>
+                {
+                    b.Property<int>("ComplaintId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("RaisedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("ResolvedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("ResolvedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.HasKey("ComplaintId");
+
+                    b.HasIndex("ResolvedByUserId");
+
+                    b.ToTable("RepairDisputes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_RepairDisputes_Category", "[Category] IN ('Diagnostic', 'Pricing')");
+
+                            t.HasCheckConstraint("CK_RepairDisputes_Resolution", "([ResolvedAtUtc] IS NULL AND [ResolvedByUserId] IS NULL AND [Resolution] IS NULL) OR ([ResolvedAtUtc] IS NOT NULL AND [ResolvedByUserId] IS NOT NULL AND [Resolution] IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("RepairSystem.Domain.Entities.ServiceRateSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("InspectionFee")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("LaborRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<long>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ServiceRateSettings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ServiceRateSettings_Positive", "[InspectionFee] > 0 AND ([LaborRate] IS NULL OR [LaborRate] > 0)");
+
+                            t.HasCheckConstraint("CK_ServiceRateSettings_Singleton", "[Id] = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            InspectionFee = 300m,
+                            Revision = 1L
+                        });
+                });
+
             modelBuilder.Entity("RepairSystem.Domain.Entities.User", b =>
                 {
                     b.Property<int>("UserId")
@@ -632,6 +712,20 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("RepairSystem.Domain.Entities.RepairDispute", b =>
+                {
+                    b.HasOne("RepairSystem.Domain.Entities.Complaint", null)
+                        .WithOne()
+                        .HasForeignKey("RepairSystem.Domain.Entities.RepairDispute", "ComplaintId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RepairSystem.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("ResolvedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("RepairSystem.Domain.Entities.Quote", b =>

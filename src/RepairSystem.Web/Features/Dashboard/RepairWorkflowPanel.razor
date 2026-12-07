@@ -48,6 +48,12 @@
                 <span class="badge bg-primary">
                     @_view.Status
                 </span>
+                @if (_view.Quote is not null)
+                {
+                    <AuthorizeView Roles="Customer,Admin">
+                        <a class="btn btn-outline-secondary ms-2" href="@($"/disputes/{ComplaintId}")">Diagnostic / pricing dispute</a>
+                    </AuthorizeView>
+                }
             </div>
         </div>
 
@@ -362,6 +368,11 @@
                                        min="0"
                                        step="0.01"
                                        disabled="@(_busy || _refreshRequired)" @bind="item.UnitPrice" />
+                                @if (item.ItemType == 1 && WarrantyAssessment == false && _view.ConfiguredLaborRate is decimal laborRate)
+                                {
+                                    <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
+                                            disabled="@(_busy || _refreshRequired)" @onclick="() => item.UnitPrice = laborRate">Use standard ₹@laborRate.ToString("N2")</button>
+                                }
                             </div>
 
                             <div class="col-md-2 align-self-end">
@@ -574,6 +585,7 @@
                 WarrantyRejectionReason =
                     isWarrantyValid ? null : _warrantyReason,
 
+                ExpectedInspectionFee = _view?.ConfiguredInspectionFee,
                 Items = _items
             };
 
@@ -787,7 +799,8 @@
         string Status,
         decimal ConfiguredInspectionFee,
         QuoteView? Quote,
-        List<EvidenceView> Attachments);
+        List<EvidenceView> Attachments,
+        decimal? ConfiguredLaborRate = null);
 
     public sealed record QuoteView(
         int QuoteId,

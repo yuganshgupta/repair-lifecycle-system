@@ -43,6 +43,7 @@ public sealed class WebAuthController : Controller
         {
             var client = _httpClientFactory.CreateClient("RepairApi");
 
+            var loginStartedAt = DateTimeOffset.UtcNow;
             using var response = await client.PostAsJsonAsync(
                 "api/auth/login",
                 new LoginApiRequestDto
@@ -81,9 +82,14 @@ public sealed class WebAuthController : Controller
                 return Redirect("/login?error=api-response");
             }
 
-            var now = DateTimeOffset.UtcNow;
-            var sessionExpiresAtUtc = now.AddHours(
-                WebAuthenticationDefaults.SessionLifetimeHours);
+            var accessExpiresAtUtc = loginStartedAt.AddMinutes(loginResponse.ExpiresInMinutes);
+            var maximumSessionExpiry = loginStartedAt.AddHours(WebAuthenticationDefaults.SessionLifetimeHours);
+            var sessionExpiresAtUtc = accessExpiresAtUtc < maximumSessionExpiry ? accessExpiresAtUtc : maximumSessionExpiry;
+            if (sessionExpiresAtUtc <= DateTimeOffset.UtcNow)
+                return Redirect("/login?error=expired");
+
+            var previousSession = User.FindFirst(WebAuthenticationDefaults.SessionIdClaimType)?.Value;
+            if (!string.IsNullOrWhiteSpace(previousSession)) _tokenStore.Remove(previousSession);
             var sessionId = Guid.NewGuid().ToString("N");
 
             // Keep the API JWT on the server, not in browser storage.
@@ -91,7 +97,7 @@ public sealed class WebAuthController : Controller
                 sessionId,
                 new ApiTokenSession(
                     AccessToken: loginResponse.AccessToken,
-                    AccessTokenExpiresAtUtc: now.AddMinutes(loginResponse.ExpiresInMinutes),
+                    AccessTokenExpiresAtUtc: accessExpiresAtUtc,
                     SessionExpiresAtUtc: sessionExpiresAtUtc));
 
             var claims = new List<Claim>

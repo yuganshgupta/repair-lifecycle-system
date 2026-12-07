@@ -34,7 +34,9 @@ public sealed class MemoryApiTokenSessionStore : IApiTokenSessionStore
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentNullException.ThrowIfNull(session);
 
-        if (session.SessionExpiresAtUtc <= DateTimeOffset.UtcNow)
+        var expiresAt = session.AccessTokenExpiresAtUtc < session.SessionExpiresAtUtc
+            ? session.AccessTokenExpiresAtUtc : session.SessionExpiresAtUtc;
+        if (expiresAt <= DateTimeOffset.UtcNow)
         {
             throw new ArgumentException(
                 "The session expiry must be in the future.",
@@ -46,7 +48,7 @@ public sealed class MemoryApiTokenSessionStore : IApiTokenSessionStore
             session,
             new MemoryCacheEntryOptions
             {
-                AbsoluteExpiration = session.SessionExpiresAtUtc
+                AbsoluteExpiration = expiresAt
             });
     }
 
@@ -59,7 +61,8 @@ public sealed class MemoryApiTokenSessionStore : IApiTokenSessionStore
                 GetCacheKey(sessionId),
                 out ApiTokenSession? cachedSession) &&
             cachedSession is not null &&
-            cachedSession.SessionExpiresAtUtc > DateTimeOffset.UtcNow)
+            cachedSession.SessionExpiresAtUtc > DateTimeOffset.UtcNow &&
+            cachedSession.AccessTokenExpiresAtUtc > DateTimeOffset.UtcNow)
         {
             session = cachedSession;
             return true;

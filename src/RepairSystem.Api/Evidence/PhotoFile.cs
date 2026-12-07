@@ -1,5 +1,5 @@
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
+using System.Buffers.Binary;
+using SkiaSharp;
 
 namespace RepairSystem.Api.Evidence;
 
@@ -11,25 +11,39 @@ internal static class PhotoFile
 
     public static async Task<bool> IsDecodableAsync(byte[] bytes, string contentType, CancellationToken ct)
     {
-        if (DetectContentType(bytes) != contentType || !HasEndMarker(bytes, contentType))
+        if (DetectContentType(bytes) != contentType || !HasEndMarker(bytes, contentType) ||
+            (contentType == "image/png" && !IsStaticPng(bytes)))
             return false;
 
         await DecodeSlots.WaitAsync(ct);
         try
         {
-            var options = new DecoderOptions { SkipMetadata = true, MaxFrames = 2 };
+            ct.ThrowIfCancellationRequested();
             using var input = new MemoryStream(bytes, writable: false);
-            var info = await Image.IdentifyAsync(options, input, ct);
-            if (!AllowedSize(info.Width, info.Height))
+            using var codec = SKCodec.Create(input);
+            if (codec is null || !AllowedSize(codec.Info.Width, codec.Info.Height))
                 return false;
 
-            input.Position = 0;
-            using var image = await Image.LoadAsync(options, input, ct);
-            return image.Frames.Count == 1 && AllowedSize(image.Width, image.Height);
+            var expectedFormat = contentType == "image/png"
+                ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
+            if (codec.EncodedFormat != expectedFormat)
+                return false;
+
+            // Fix the output format to four bytes per pixel, bounded by MaxPixels.
+            var info = new SKImageInfo(codec.Info.Width, codec.Info.Height,
+                SKColorType.Rgba8888, SKAlphaType.Premul);
+            using var bitmap = new SKBitmap(info);
+            var pixels = bitmap.GetPixels();
+            if (pixels == IntPtr.Zero)
+                return false;
+
+            // Require explicit successful decoding; reject incomplete input.
+            var result = codec.GetPixels(info, pixels);
+            ct.ThrowIfCancellationRequested();
+            return result == SKCodecResult.Success;
         }
-        catch (Exception ex) when (ex is InvalidImageContentException or
-            UnknownImageFormatException or NotSupportedException or InvalidDataException or
-            ArgumentException or EndOfStreamException)
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentException or
+            EndOfStreamException or NotSupportedException)
         {
             return false;
         }
@@ -37,6 +51,34 @@ internal static class PhotoFile
         {
             DecodeSlots.Release();
         }
+    }
+
+    // APNG is signalled by actual chunk types, not the decoder's reported frame count.
+    // Walk bounded chunk lengths rather than searching arbitrary compressed bytes.
+    private static bool IsStaticPng(ReadOnlySpan<byte> bytes)
+    {
+        var offset = 8;
+        var sawData = false;
+        while (bytes.Length - offset >= 12)
+        {
+            var length = BinaryPrimitives.ReadUInt32BigEndian(bytes.Slice(offset, 4));
+            if (length > (uint)(bytes.Length - offset - 12))
+                return false;
+
+            var type = bytes.Slice(offset + 4, 4);
+            if (offset == 8 && (!type.SequenceEqual("IHDR"u8) || length != 13))
+                return false;
+            if (type.SequenceEqual("acTL"u8) || type.SequenceEqual("fcTL"u8) ||
+                type.SequenceEqual("fdAT"u8))
+                return false;
+            if (type.SequenceEqual("IDAT"u8))
+                sawData = true;
+
+            offset += 12 + (int)length;
+            if (type.SequenceEqual("IEND"u8))
+                return sawData && length == 0 && offset == bytes.Length;
+        }
+        return false;
     }
 
     private static bool AllowedSize(int width, int height) =>

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Services.RepairWorkflow;
+using RepairSystem.Application.Services.ServiceManagement;
 
 namespace RepairSystem.Api.Controllers;
 
@@ -17,22 +18,15 @@ public sealed class RepairWorkflowController : ControllerBase
     private const long MaxRequestBytes = 21L * 1024 * 1024;
 
     private readonly RepairWorkflowService _service;
-    private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _environment;
 
     public RepairWorkflowController(
         RepairWorkflowService service,
-        IConfiguration configuration,
         IWebHostEnvironment environment)
     {
         _service = service;
-        _configuration = configuration;
         _environment = environment;
     }
-
-    private decimal InspectionFee =>
-        _configuration.GetValue<decimal>(
-            "RepairRates:InspectionFee");
 
     private string StorageDirectory =>
         Path.Combine(
@@ -43,11 +37,14 @@ public sealed class RepairWorkflowController : ControllerBase
     [HttpGet]
     public Task<IActionResult> Get(
         int complaintId,
+        [FromServices] ServiceManagementService rates,
         CancellationToken ct)
     {
         return ExecuteAsync(async userId =>
-            Ok(await _service.GetAsync(
-                complaintId, userId, InspectionFee, ct)));
+        {
+            var current = await rates.GetRatesAsync(ct);
+            return Ok(await _service.GetAsync(complaintId, userId, current.InspectionFee, ct, current.LaborRate));
+        });
     }
 
     [HttpPost("quote")]
@@ -55,17 +52,15 @@ public sealed class RepairWorkflowController : ControllerBase
     public Task<IActionResult> SubmitQuote(
         int complaintId,
         SubmitQuoteRequest request,
+        [FromServices] ServiceManagementService rates,
         CancellationToken ct)
     {
         return ExecuteAsync(async userId =>
-            StatusCode(
-                201,
-                await _service.SubmitQuoteAsync(
-                    complaintId,
-                    userId,
-                    request,
-                    InspectionFee,
-                    ct)));
+        {
+            var current = await rates.GetRatesAsync(ct);
+            return StatusCode(201, await _service.SubmitQuoteAsync(
+                complaintId, userId, request, current.InspectionFee, ct, current.LaborRate));
+        });
     }
 
     [HttpPost("decision")]

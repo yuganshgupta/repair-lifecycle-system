@@ -36,9 +36,44 @@ public class RepairDbContext : DbContext
     public DbSet<Attachment> Attachments
     => Set<Attachment>();
 
+    public DbSet<ServiceRateSettings> ServiceRateSettings => Set<ServiceRateSettings>();
+    public DbSet<RepairDispute> RepairDisputes => Set<RepairDispute>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<ServiceRateSettings>(entity =>
+        {
+            entity.ToTable("ServiceRateSettings", table =>
+            {
+                table.HasCheckConstraint("CK_ServiceRateSettings_Singleton", "[Id] = 1");
+                table.HasCheckConstraint("CK_ServiceRateSettings_Positive", "[InspectionFee] > 0 AND ([LaborRate] IS NULL OR [LaborRate] > 0)");
+            });
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.InspectionFee).HasPrecision(18, 2);
+            entity.Property(x => x.LaborRate).HasPrecision(18, 2);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
+            entity.HasData(new { Id = 1, InspectionFee = 300m, Revision = 1L });
+        });
+
+        modelBuilder.Entity<RepairDispute>(entity =>
+        {
+            entity.ToTable("RepairDisputes", table =>
+            {
+                table.HasCheckConstraint("CK_RepairDisputes_Category", "[Category] IN ('Diagnostic', 'Pricing')");
+                table.HasCheckConstraint("CK_RepairDisputes_Resolution", "([ResolvedAtUtc] IS NULL AND [ResolvedByUserId] IS NULL AND [Resolution] IS NULL) OR ([ResolvedAtUtc] IS NOT NULL AND [ResolvedByUserId] IS NOT NULL AND [Resolution] IS NOT NULL)");
+            });
+            entity.HasKey(x => x.ComplaintId);
+            entity.Property(x => x.ComplaintId).ValueGeneratedNever();
+            entity.Property(x => x.Category).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.Reason).HasMaxLength(2000).IsRequired();
+            entity.Property(x => x.Resolution).HasMaxLength(2000);
+            entity.Property<byte[]>("RowVersion").IsRowVersion();
+            entity.HasOne<Complaint>().WithOne().HasForeignKey<RepairDispute>(x => x.ComplaintId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<User>().WithMany().HasForeignKey(x => x.ResolvedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
 
         modelBuilder.Entity<Complaint>()
             .Property<byte[]>("RowVersion")
