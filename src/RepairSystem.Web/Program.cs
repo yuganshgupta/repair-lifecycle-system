@@ -48,6 +48,7 @@ builder.Services.AddScoped<
     SessionRevalidatingAuthenticationStateProvider>();
 
 builder.Services.AddScoped<RepairSystem.Web.Services.ServiceManagement.ServiceManagementClient>();
+builder.Services.AddScoped<RepairSystem.Web.Services.Reporting.ReportingClient>();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<
     IApiTokenSessionStore,

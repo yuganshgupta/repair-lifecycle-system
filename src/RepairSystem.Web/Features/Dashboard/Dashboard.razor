@@ -7,6 +7,7 @@
 @using System.Text.Json
 @using System.Threading
 @using RepairSystem.Web.Features.Dashboard.Contracts
+@using RepairSystem.Web.Features.Admin
 @using Microsoft.AspNetCore.Components.Forms
 
 @inject IHttpClientFactory HttpClientFactory
@@ -55,6 +56,11 @@
                         </div>
                     </div>
                 </header>
+
+                @if (authState.User.IsInRole("Customer") || authState.User.IsInRole("Technician"))
+                {
+                    <div class="mb-3"><a class="btn btn-outline-primary" href="/complaints/explore">Search repair requests</a></div>
+                }
 
                 @if (authState.User.IsInRole("Customer"))
                 {
@@ -452,6 +458,7 @@
 
                 @if (authState.User.IsInRole("Admin"))
                 {
+                    <AdminStatisticsPanel />
                     <section class="rl-dashboard-section">
                         <div class="card rl-dashboard-card">
                             <div class="card-header rl-dashboard-card-header">

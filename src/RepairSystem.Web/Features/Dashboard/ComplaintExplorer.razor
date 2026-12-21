@@ -1,0 +1,223 @@
+@page "/complaints/explore"
+@attribute [Authorize(Roles = "Admin,Customer,Technician")]
+@rendermode InteractiveServer
+@using System.Globalization
+@using Microsoft.AspNetCore.WebUtilities
+@using RepairSystem.Web.Services.Reporting
+@implements IDisposable
+@inject ReportingClient Reporting
+@inject AuthenticationStateProvider Authentication
+
+<PageTitle>Browse complaints</PageTitle>
+
+<div class="container mt-4 mb-5">
+    <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
+        <div>
+            <h1>Browse complaints</h1>
+            <p class="text-muted">Search the complaints you have permission to access.</p>
+        </div>
+        <a class="btn btn-outline-primary align-self-start" href="/dashboard">Back to dashboard</a>
+    </div>
+
+    <div class="card mb-4"><div class="card-body">
+        <form @onsubmit="ApplyAsync" @onsubmit:preventDefault>
+            <fieldset disabled="@_busy">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label for="search" class="form-label">Search</label>
+                        <input id="search" class="form-control" maxlength="100" @bind="_search" placeholder="Ticket, customer, brand, model or device type" />
+                    </div>
+                    <div class="col-md-3">
+                        <label for="status" class="form-label">Status</label>
+                        <select id="status" class="form-select" @bind="_status">
+                            <option value="">All statuses</option>
+                            @foreach (var status in Statuses)
+                            {
+                                <option value="@status">@status</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="sort" class="form-label">Order</label>
+                        <select id="sort" class="form-select" @bind="_sort">
+                            <option value="newest">Newest first</option>
+                            <option value="oldest">Oldest first</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label for="from" class="form-label">From date (UTC)</label>
+                        <input id="from" type="date" class="form-control" @bind="_from" />
+                    </div>
+                    <div class="col-md-3">
+                        <label for="to" class="form-label">To date (UTC)</label>
+                        <input id="to" type="date" class="form-control" @bind="_to" />
+                    </div>
+                    @if (_isAdmin)
+                    {
+                        <div class="col-md-3">
+                            <label for="technician" class="form-label">Technician ID</label>
+                            <input id="technician" type="number" min="1" class="form-control" @bind="_technicianId" disabled="@_unassigned" />
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end pb-2">
+                            <div class="form-check">
+                                <input id="unassigned" type="checkbox" class="form-check-input" @bind="_unassigned" />
+                                <label for="unassigned" class="form-check-label">Unassigned only</label>
+                            </div>
+                        </div>
+                    }
+                </div>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-primary">Apply filters</button>
+                    <button type="button" class="btn btn-outline-secondary" @onclick="ResetAsync">Reset</button>
+                </div>
+            </fieldset>
+        </form>
+    </div></div>
+
+    @if (_busy)
+    {
+        <p role="status">Loading complaints...</p>
+    }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+        <button class="btn btn-outline-secondary mb-3" disabled="@_busy" @onclick="RetryAsync">Retry</button>
+    }
+    @if (_results is { } result)
+    {
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+            <strong>@result.TotalCount matching complaint(s)</strong>
+            <span>Page @result.Page of @PageCount</span>
+        </div>
+        @if (result.Items.Count == 0)
+        {
+            <p class="alert alert-info">No complaints match these filters.</p>
+        }
+        else
+        {
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead><tr><th>Ticket</th><th>Device</th><th>Customer</th><th>Technician</th><th>Status</th><th>Registered (UTC)</th><th>Actions</th></tr></thead>
+                    <tbody>
+                        @foreach (var item in result.Items)
+                        {
+                            <tr @key="item.ComplaintId">
+                                <td>@item.TicketNumber</td>
+                                <td>@item.DeviceBrand @item.DeviceModel <div class="small text-muted">@item.DeviceType</div></td>
+                                <td>@item.CustomerName</td>
+                                <td>@(item.TechnicianName ?? "Unassigned")</td>
+                                <td>@item.Status</td>
+                                <td>@item.CreatedAt.ToString("dd MMM yyyy")</td>
+                                <td>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <a class="btn btn-sm btn-outline-primary" href="@($"/repair/{item.ComplaintId}")">Details</a>
+                                        <a class="btn btn-sm btn-outline-secondary" data-enhance-nav="false" href="@($"/repair-report/{item.ComplaintId}")">PDF report</a>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-secondary" disabled="@(_busy || result.Page <= 1)" @onclick="PreviousAsync">Previous</button>
+            <button class="btn btn-outline-secondary" disabled="@(_busy || result.Page >= PageCount)" @onclick="NextAsync">Next</button>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly string[] Statuses = ["Submitted", "Assigned", "InDiagnosis",
+        "QuotePending", "Approved", "InRepair", "Completed", "Cancelled"];
+    private const int PageSize = 20;
+    private string _search = "", _status = "", _sort = "newest";
+    private DateTime? _from, _to;
+    private int? _technicianId;
+    private bool _unassigned, _isAdmin, _busy;
+    private string? _error;
+    private ComplaintSearchPage? _results;
+    private Dictionary<string, string?> _applied = new();
+    private int _page = 1;
+    private readonly CancellationTokenSource _lifetime = new();
+    private int PageCount => Math.Max(1, (int)Math.Ceiling((_results?.TotalCount ?? 0) / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _isAdmin = (await Authentication.GetAuthenticationStateAsync()).User.IsInRole("Admin");
+        await ApplyAsync();
+    }
+
+    private Task ApplyAsync()
+    {
+        if (_busy) return Task.CompletedTask;
+        if (_from > _to)
+        {
+            _error = "From date cannot be after To date.";
+            return Task.CompletedTask;
+        }
+        // Snapshot the applied filters. Editing draft inputs cannot change page navigation.
+        _applied = new Dictionary<string, string?>
+        {
+            ["search"] = _search.Trim(), ["status"] = _status, ["sort"] = _sort,
+            ["from"] = _from?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["to"] = _to?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+        };
+        if (_isAdmin)
+        {
+            if (_unassigned) _applied["unassignedOnly"] = "true";
+            else if (_technicianId.HasValue) _applied["technicianId"] = _technicianId.Value.ToString(CultureInfo.InvariantCulture);
+        }
+        return LoadAsync(1);
+    }
+
+    private Task ResetAsync()
+    {
+        _search = _status = "";
+        _sort = "newest";
+        _from = _to = null;
+        _technicianId = null;
+        _unassigned = false;
+        return ApplyAsync();
+    }
+    private Task PreviousAsync() => LoadAsync(Math.Max(1, _page - 1));
+    private Task NextAsync() => LoadAsync(_page + 1);
+    private Task RetryAsync() => LoadAsync(_page);
+
+    private async Task LoadAsync(int page)
+    {
+        if (_busy) return;
+        _busy = true;
+        _page = page;
+        _error = null;
+        _results = null;
+        var query = new Dictionary<string, string?>(_applied)
+        {
+            ["page"] = page.ToString(CultureInfo.InvariantCulture),
+            ["pageSize"] = PageSize.ToString(CultureInfo.InvariantCulture)
+        };
+        try
+        {
+            var result = await Reporting.GetAsync<ComplaintSearchPage>(QueryHelpers.AddQueryString("complaints", query), _lifetime.Token);
+            // Records may change between pages. Return to a valid page if the last page disappeared.
+            var last = Math.Max(1, (int)Math.Ceiling(result.TotalCount / (double)PageSize));
+            if (page > last)
+            {
+                _page = last;
+                query["page"] = last.ToString(CultureInfo.InvariantCulture);
+                result = await Reporting.GetAsync<ComplaintSearchPage>(QueryHelpers.AddQueryString("complaints", query), _lifetime.Token);
+            }
+            _results = result;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        { _error = "The reporting API is unavailable. Please try again."; }
+        finally { _busy = false; }
+    }
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}

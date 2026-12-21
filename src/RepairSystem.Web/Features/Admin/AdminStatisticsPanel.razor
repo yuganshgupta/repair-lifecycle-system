@@ -1,0 +1,120 @@
+@using RepairSystem.Web.Services.Reporting
+@implements IDisposable
+@inject ReportingClient Reporting
+
+<section class="rl-dashboard-section">
+    <div class="rl-dashboard-section-header">
+        <div>
+            <h2>Repair overview</h2>
+            <p>Current complaint status, quotations and technician workload.</p>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-outline-primary" href="/complaints/explore">Browse complaints</a>
+            <button class="btn btn-outline-secondary" disabled="@_busy" @onclick="LoadAsync">Refresh</button>
+        </div>
+    </div>
+    @if (_busy)
+    {
+        <p role="status">Loading repair statistics...</p>
+    }
+    @if (_error is not null)
+    {
+        <div class="alert alert-danger" role="alert">@_error</div>
+    }
+    @if (_stats is { } stats)
+    {
+        <div class="row g-3 mb-4">
+            @foreach (var metric in new (string Label, int Count)[]
+            {
+                ("Total complaints", stats.Total), ("Open complaints", stats.Open),
+                ("Completed", stats.Completed), ("Cancelled", stats.Cancelled),
+                ("Open and unassigned", stats.Unassigned), ("Pending quotations", stats.PendingQuotations),
+                ("Open disputes", stats.OpenDisputes), ("Active technicians", stats.ActiveTechnicians)
+            })
+            {
+                <div class="col-6 col-md-3">
+                    <div class="card h-100"><div class="card-body">
+                        <div class="text-muted small">@metric.Label</div>
+                        <div class="fs-3 fw-semibold">@metric.Count</div>
+                    </div></div>
+                </div>
+            }
+        </div>
+        <div class="row g-3">
+            <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body">
+                    <h3 class="h5">Complaint status</h3>
+                    @foreach (var item in stats.Statuses)
+                    {
+                        <div class="d-flex justify-content-between mt-2">
+                            <span>@item.Status</span><strong>@item.Count</strong>
+                        </div>
+                        <div class="progress" style="height: 8px" aria-hidden="true">
+                            <div class="progress-bar" style="@($"width: {(stats.Total == 0 ? 0 : (int)(100L * item.Count / stats.Total))}%")"></div>
+                        </div>
+                    }
+                    <hr />
+                    <h3 class="h5">Warranty assessment</h3>
+                    <div>Covered quotations: <strong>@stats.WarrantyQuotations</strong></div>
+                    <div>Out-of-warranty quotations: <strong>@stats.OutOfWarrantyQuotations</strong></div>
+                </div></div>
+            </div>
+            <div class="col-lg-6">
+                <div class="card h-100"><div class="card-body">
+                    <h3 class="h5">Technician workload</h3>
+                    @if (stats.Workload.Count == 0)
+                    {
+                        <p class="text-muted">No active technicians.</p>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle">
+                                <thead><tr><th>Technician</th><th>ID</th><th class="text-end">Open repairs</th></tr></thead>
+                                <tbody>
+                                    @foreach (var tech in stats.Workload)
+                                    {
+                                        <tr><td>@tech.Name</td><td>@tech.TechnicianId</td><td class="text-end">@tech.OpenComplaints</td></tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    @if (stats.ActiveTechnicians > stats.Workload.Count)
+                    {
+                        <p class="text-muted small">Showing the 25 busiest active technicians.</p>
+                    }
+                </div></div>
+            </div>
+        </div>
+    }
+</section>
+
+@code {
+    private DashboardStatistics? _stats;
+    private string? _error;
+    private bool _busy;
+    private readonly CancellationTokenSource _lifetime = new();
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _stats = null;
+        _error = null;
+        try { _stats = await Reporting.GetAsync<DashboardStatistics>("statistics", _lifetime.Token); }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (InvalidOperationException ex) { _error = ex.Message; }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        { _error = "The reporting API is unavailable. Please try again."; }
+        finally { _busy = false; }
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+    }
+}
