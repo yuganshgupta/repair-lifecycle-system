@@ -17,18 +17,25 @@ public sealed class ComplaintSearchRequest
     public string Sort { get; set; } = "newest";
     public int Page { get; set; } = 1;
     public int PageSize { get; set; } = 20;
+    // Optional sequential navigation. The original offset contract still works.
+    public bool UseCursor { get; set; }
+    public DateTimeOffset? AfterCreatedAt { get; set; }
+    public int? AfterComplaintId { get; set; }
 }
 
 public sealed record ComplaintSearch(string? Search, ComplaintStatus? Status,
     int? TechnicianId, bool UnassignedOnly, DateTime? FromUtc, DateTime? BeforeUtc,
-    bool NewestFirst, int Page, int PageSize);
+    bool NewestFirst, int Page, int PageSize, bool UseCursor = false,
+    ComplaintCursor? Cursor = null);
+
+public sealed record ComplaintCursor(DateTime CreatedAt, int ComplaintId);
 
 public sealed record ComplaintListEntry(int ComplaintId, string TicketNumber,
     string CustomerName, int? TechnicianId, string? TechnicianName,
     string DeviceType, string DeviceBrand, string DeviceModel, string Status, DateTime CreatedAt);
 
 public sealed record ComplaintSearchPage(int Page, int PageSize, int TotalCount,
-    IReadOnlyList<ComplaintListEntry> Items);
+    IReadOnlyList<ComplaintListEntry> Items, bool HasMore = false);
 
 public sealed record StatusCount(string Status, int Count);
 public sealed record TechnicianWorkload(int TechnicianId, string Name, int OpenComplaints);

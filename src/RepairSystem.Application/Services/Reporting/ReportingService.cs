@@ -23,6 +23,16 @@ public sealed class ReportingService(IReportingRepository repository)
             request.PageSize is < 1 or > 50 || request.Sort is not ("newest" or "oldest"))
             throw new WorkflowException(WorkflowError.Invalid, "Invalid search, page, page size or sort order.");
 
+        // A cursor is only a position in a scoped result set. It never grants access.
+        var hasDate = request.AfterCreatedAt.HasValue;
+        var hasId = request.AfterComplaintId.HasValue;
+        if (hasDate != hasId || request.AfterComplaintId is <= 0 ||
+            (!request.UseCursor && (hasDate || hasId)) ||
+            (request.UseCursor && ((request.Page == 1 && hasDate) || (request.Page > 1 && !hasDate))))
+            throw new WorkflowException(WorkflowError.Invalid, "Invalid pagination cursor.");
+        var cursor = hasDate ? new ComplaintCursor(request.AfterCreatedAt!.Value.UtcDateTime,
+            request.AfterComplaintId!.Value) : null;
+
         ComplaintStatus? status = null;
         if (!string.IsNullOrWhiteSpace(request.Status))
         {
@@ -46,7 +56,7 @@ public sealed class ReportingService(IReportingRepository repository)
         return await repository.SearchAsync(actor, new ComplaintSearch(
             string.IsNullOrWhiteSpace(search) ? null : search, status,
             request.TechnicianId, request.UnassignedOnly, from, before,
-            request.Sort == "newest", request.Page, request.PageSize), ct);
+            request.Sort == "newest", request.Page, request.PageSize, request.UseCursor, cursor), ct);
     }
 
     public async Task<RepairReport> GetReportAsync(int actorId, int complaintId, CancellationToken ct)

@@ -3,6 +3,8 @@ using System.Data.Common;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using RepairSystem.Infrastructure.Repositories.Complaints;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -114,6 +116,12 @@ internal static class PerformanceLab
             await SeedAttachmentsAsync(connection, complaintId, customerId, ct);
             var actualCount = await db.Complaints.CountAsync(ct);
             Require(actualCount == rows, $"Seed count: {actualCount:N0} complaints.", checks);
+            // EnsureCreated now includes the two application candidate indexes. Remove them
+            // only from this unique lab DB so the baseline remains comparable to Batch F.
+            await ExecuteAsync(connection, """
+                DROP INDEX IF EXISTS IX_Complaints_CreatedAt_ComplaintId ON dbo.Complaints;
+                DROP INDEX IF EXISTS IX_Complaints_CustomerId_CreatedAt_ComplaintId ON dbo.Complaints;
+                """, ct);
             await WriteIndexesAsync(connection, Path.Combine(output, "indexes-before.tsv"), ct);
 
             // Reuse the actual Batch E scoping, filtering and deterministic ordering helpers.
@@ -135,12 +143,23 @@ internal static class PerformanceLab
             var adminCursor = await SeekCursorAsync(Scoped(admin), adminOffset, true, ct);
             var customerCursor = await SeekCursorAsync(Scoped(customer), customerOffset, true, ct);
             var oldCursor = await SeekCursorAsync(Scoped(admin), adminOffset, false, ct);
+            var technicianCursor = await SeekCursorAsync(Scoped(technician), technicianOffset, true, ct);
 
             var adminPage = Projection(ReportingRepository.Order(Scoped(admin), true).Skip(adminOffset).Take(PageSize));
             var adminSeek = Projection(ReportingRepository.Order(After(Scoped(admin), adminCursor, true), true).Take(PageSize));
             var customerPage = Projection(ReportingRepository.Order(Scoped(customer), true).Skip(customerOffset).Take(PageSize));
             var customerSeek = Projection(ReportingRepository.Order(After(Scoped(customer), customerCursor, true), true).Take(PageSize));
             var technicianPage = Projection(ReportingRepository.Order(Scoped(technician), true).Skip(technicianOffset).Take(PageSize));
+            var technicianSeek = Projection(ReportingRepository.Order(After(Scoped(technician), technicianCursor, true), true).Take(PageSize));
+            var actualAdminOffset = Projection(ReportingRepository.PageRows(all, Scoped(admin),
+                noFilters with { Page = adminOffset / PageSize + 1 }));
+            var actualAdminCursor = Projection(ReportingRepository.PageRows(all, Scoped(admin),
+                noFilters with { Page = adminOffset / PageSize + 1, UseCursor = true,
+                    Cursor = new ComplaintCursor(adminCursor.CreatedAt, adminCursor.ComplaintId) }));
+            var actualTechnicianCursor = Projection(ReportingRepository.PageRows(all, Scoped(technician),
+                noFilters with { Page = technicianOffset / PageSize + 1, UseCursor = true,
+                    Cursor = new ComplaintCursor(technicianCursor.CreatedAt, technicianCursor.ComplaintId) }));
+            var assignedProjection = ComplaintRepository.AssignedProjection(all, technicianId);
             var oldestOffset = Projection(ReportingRepository.Order(Scoped(admin), false).Skip(adminOffset).Take(PageSize));
             var oldestSeek = Projection(ReportingRepository.Order(After(Scoped(admin), oldCursor, false), false).Take(PageSize));
             var firstPage = Projection(ReportingRepository.Order(Scoped(admin), true).Take(PageSize));
@@ -165,6 +184,18 @@ internal static class PerformanceLab
             var expectedTechnician = await technicianPage.ToListAsync(ct);
             Require(expectedCustomer.Count == PageSize && expectedCustomer.SequenceEqual(await customerSeek.ToListAsync(ct)),
                 "Customer-scoped keyset matches offset.", checks);
+            Require(expectedTechnician.SequenceEqual(await technicianSeek.ToListAsync(ct)),
+                "Technician keyset matches offset.", checks);
+            Require(expected.SequenceEqual(await actualAdminOffset.ToListAsync(ct)) &&
+                expected.SequenceEqual((await actualAdminCursor.ToListAsync(ct)).Take(PageSize)) &&
+                expectedTechnician.SequenceEqual((await actualTechnicianCursor.ToListAsync(ct)).Take(PageSize)),
+                "Application page-key join and cursor return the expected entries.", checks);
+            var actualAssigned = await assignedProjection.ToListAsync(ct);
+            Require(actualAssigned.Count == technicianCount &&
+                actualAssigned.Select(x => x.ComplaintId).SequenceEqual(await ReportingRepository.Order(Scoped(technician), true)
+                    .Select(x => x.ComplaintId).ToListAsync(ct)) &&
+                actualAssigned.All(x => x.CustomerName.StartsWith("Synthetic Customer ", StringComparison.Ordinal)),
+                "Projected technician dashboard preserves ID, ordering and customer name.", checks);
             Require(await Scoped(customer).AllAsync(x => x.CustomerId == customerId, ct) &&
                 await Scoped(technician).AllAsync(x => x.AssignedTechnicianId == technicianId, ct) &&
                 expectedTechnician.Count == PageSize && expectedTechnician.All(x => x.TechnicianId == technicianId),
@@ -192,12 +223,49 @@ internal static class PerformanceLab
             Require(fullEvidence.Sum(x => (long)(x.ImageData?.Length ?? 0)) == (long)AttachmentCount * AttachmentBytes,
                 $"Full attachment entities materialize {AttachmentCount * AttachmentBytes:N0} binary bytes; metadata projection excludes them.", checks);
 
+            async Task VerifyApplicationPagesAsync(string phase)
+            {
+                var repository = new ReportingRepository(db);
+                foreach (var actor in new[] { admin, customer, technician })
+                foreach (var newest in new[] { true, false })
+                {
+                    var firstRequest = noFilters with { NewestFirst = newest, UseCursor = true };
+                    var first = await repository.SearchAsync(actor, firstRequest, ct);
+                    Require(first.Items.Count == PageSize && first.HasMore &&
+                        first.TotalCount == await Scoped(actor).CountAsync(ct),
+                        $"{phase}/{actor.Role}/{newest}: first cursor page and matching count.", checks);
+                    var last = first.Items[^1];
+                    var second = await repository.SearchAsync(actor, firstRequest with
+                    {
+                        Page = 2, Cursor = new ComplaintCursor(last.CreatedAt, last.ComplaintId)
+                    }, ct);
+                    var offset = await repository.SearchAsync(actor, firstRequest with
+                    {
+                        Page = 2, UseCursor = false
+                    }, ct);
+                    Require(second.Items.SequenceEqual(offset.Items) &&
+                        second.TotalCount == offset.TotalCount && second.HasMore == offset.HasMore &&
+                        !second.Items.Select(x => x.ComplaintId).Intersect(first.Items.Select(x => x.ComplaintId)).Any(),
+                        $"{phase}/{actor.Role}/{newest}: application cursor matches offset; no duplicates.", checks);
+                    var tail = await ReportingRepository.Order(Scoped(actor), !newest)
+                        .Select(x => new ComplaintCursor(x.CreatedAt, x.ComplaintId)).FirstAsync(ct);
+                    var empty = await repository.SearchAsync(actor, firstRequest with { Page = 2, Cursor = tail }, ct);
+                    Require(empty.Items.Count == 0 && !empty.HasMore,
+                        $"{phase}/{actor.Role}/{newest}: end of traversal reports no next page.", checks);
+                }
+            }
+            await VerifyApplicationPagesAsync("before");
+
             // Report exact offsets/cursor exclusion to make the comparison reproducible.
             File.AppendAllText(Path.Combine(output, "environment.txt"),
                 $"Administrator offset: {adminOffset}\nCustomer ID/offset: {customerId}/{customerOffset}\n" +
                 $"Technician ID/offset: {technicianId}/{technicianOffset}\nPage size: {PageSize}\n");
             await ExecuteAsync(connection, "SET STATISTICS IO ON; SET STATISTICS TIME ON;", ct);
             var planWarnings = new List<string>();
+            var planReads = new List<string>
+            {
+                "Phase,Scenario,PlanActualLogicalReads,PlanActualLobLogicalReads,PlanCounterNodes"
+            };
             async Task MeasurePhaseAsync(string phase)
             {
                 Console.WriteLine($"\n--- {phase} ---");
@@ -207,6 +275,10 @@ internal static class PerformanceLab
                 await MeasureAsync(phase, "customer-deep-offset", customerPage);
                 await MeasureAsync(phase, "customer-deep-keyset", customerSeek);
                 await MeasureAsync(phase, "technician-deep-offset", technicianPage);
+                await MeasureAsync(phase, "technician-deep-keyset", technicianSeek);
+                await MeasureAsync(phase, "admin-offset-page-keys", actualAdminOffset);
+                await MeasureAsync(phase, "admin-cursor-page-keys", actualAdminCursor);
+                await MeasureAsync(phase, "technician-cursor-page-keys", actualTechnicianCursor);
                 await MeasureAsync(phase, "admin-text-contains", textSearch);
                 await MeasureAsync(phase, "full-entities-include", fullPage);
                 await MeasureAsync(phase, "attachment-full-binary", attachmentFull);
@@ -248,9 +320,13 @@ internal static class PerformanceLab
                 var command = capture.Last ?? throw new InvalidOperationException("EF command was not captured.");
                 try
                 {
-                    await SaveActualPlanAsync(connection, command, path + ".sqlplan", ct);
+                    var stats = await SaveActualPlanAsync(connection, command, path + ".sqlplan", ct);
+                    planReads.Add(string.Join(",", phase, scenario, stats.Reads?.ToString() ?? "",
+                        stats.LobReads?.ToString() ?? "", stats.CounterNodes));
+                    Console.WriteLine($"  Separate actual plan: reads {stats.Reads?.ToString() ?? "n/a"}; LOB {stats.LobReads?.ToString() ?? "n/a"}");
+                    await File.WriteAllLinesAsync(Path.Combine(output, "plan-reads.csv"), planReads, ct);
                 }
-                catch (Exception e) when (e is SqlException or InvalidOperationException)
+                catch (Exception e) when (e is SqlException or InvalidOperationException or System.Xml.XmlException)
                 {
                     var warning = $"{phase}/{scenario}: actual plan unavailable ({e.Message})";
                     Console.WriteLine(warning);
@@ -265,9 +341,9 @@ internal static class PerformanceLab
             // F1: only candidate indexes on the synthetic database. A narrow key avoids
             // adding large strings/blobs to indexes. Existing PK/FK indexes remain intact.
             const string ddl = """
-                CREATE INDEX IX_Lab_Complaints_CreatedAt_Id
+                CREATE INDEX IX_Complaints_CreatedAt_ComplaintId
                   ON dbo.Complaints (CreatedAt DESC, ComplaintId DESC);
-                CREATE INDEX IX_Lab_Complaints_Customer_CreatedAt_Id
+                CREATE INDEX IX_Complaints_CustomerId_CreatedAt_ComplaintId
                   ON dbo.Complaints (CustomerId, CreatedAt DESC, ComplaintId DESC);
                 CREATE INDEX IX_Lab_Complaints_Technician_CreatedAt_Id
                   ON dbo.Complaints (AssignedTechnicianId, CreatedAt DESC, ComplaintId DESC);
@@ -284,10 +360,23 @@ internal static class PerformanceLab
                 expected.SequenceEqual(await adminSeek.ToListAsync(ct)) &&
                 expectedCustomer.SequenceEqual(await customerPage.ToListAsync(ct)) &&
                 expectedCustomer.SequenceEqual(await customerSeek.ToListAsync(ct)) &&
-                expectedTechnician.SequenceEqual(await technicianPage.ToListAsync(ct)),
+                expectedTechnician.SequenceEqual(await technicianPage.ToListAsync(ct)) &&
+                expectedTechnician.SequenceEqual(await technicianSeek.ToListAsync(ct)) &&
+                expected.SequenceEqual(await actualAdminOffset.ToListAsync(ct)) &&
+                expected.SequenceEqual((await actualAdminCursor.ToListAsync(ct)).Take(PageSize)) &&
+                expectedTechnician.SequenceEqual((await actualTechnicianCursor.ToListAsync(ct)).Take(PageSize)),
                 "Candidate indexes preserve the query results and role scope.", checks);
             await ExecuteAsync(connection, "SET STATISTICS IO ON; SET STATISTICS TIME ON;", ct);
             await MeasurePhaseAsync("after");
+            await ExecuteAsync(connection, "SET STATISTICS IO OFF; SET STATISTICS TIME OFF;", ct);
+
+            // Third phase isolates the effect of the technician-specific candidate.
+            // Only the other two indexes are configured in the application model.
+            await ExecuteAsync(connection, "DROP INDEX IX_Lab_Complaints_Technician_CreatedAt_Id ON dbo.Complaints;", ct);
+            await WriteIndexesAsync(connection, Path.Combine(output, "indexes-selected.tsv"), ct);
+            await VerifyApplicationPagesAsync("selected");
+            await ExecuteAsync(connection, "SET STATISTICS IO ON; SET STATISTICS TIME ON;", ct);
+            await MeasurePhaseAsync("selected");
             await ExecuteAsync(connection, "SET STATISTICS IO OFF; SET STATISTICS TIME OFF;", ct);
 
             await WriteComparisonsAsync(Path.Combine(output, "comparisons.csv"), results, ct);
@@ -302,10 +391,17 @@ internal static class PerformanceLab
                 Medians are warm query end-to-end timings on ONE synthetic LocalDB workload.
                 STATISTICS IO counts logical page reads, not network bytes or physical disk IO.
                 The plan files represent a separate actual execution, not a timed repetition.
+                plan-reads.csv sums reported operator counters from those actual plans.
+                It is not a replacement median; blanks mean no reported counter.
+                A zero LOB plan counter does not establish that no binary bytes were materialized.
+                Cursor page-key queries deliberately return up to 21 rows to detect a next page.
+                The timed page queries exclude the separate count in the current API.
+                Before = original index inventory; after = all three candidates;
+                selected = two indexes configured in the application model (technician candidate removed).
                 Indexes may add storage and write overhead; see indexes-after.tsv and index-build time.
                 Contains is substring search: a conventional chronological B-tree may not optimize it.
                 Do not conclude an improvement if measured evidence does not support it.
-                No application migrations, indexes, endpoints or real data were changed.
+                The lab itself never accesses application data or changes the application database.
                 """, ct);
             successful = true;
             Console.WriteLine($"\nAll correctness checks passed. Results: {output}");
@@ -415,11 +511,7 @@ internal static class PerformanceLab
         ReportingRepository.Order(q, newest).Skip(offset - 1).Select(x => new Cursor(x.CreatedAt, x.ComplaintId)).FirstAsync(ct);
 
     private static IQueryable<Complaint> After(IQueryable<Complaint> scoped, Cursor cursor, bool newest) =>
-        newest
-            ? scoped.Where(c => c.CreatedAt < cursor.CreatedAt ||
-                (c.CreatedAt == cursor.CreatedAt && c.ComplaintId < cursor.ComplaintId))
-            : scoped.Where(c => c.CreatedAt > cursor.CreatedAt ||
-                (c.CreatedAt == cursor.CreatedAt && c.ComplaintId > cursor.ComplaintId));
+        ReportingRepository.After(scoped, new ComplaintCursor(cursor.CreatedAt, cursor.ComplaintId), newest);
 
     private static async Task ExecuteAsync(SqlConnection connection, string sql, CancellationToken ct)
     {
@@ -454,7 +546,7 @@ internal static class PerformanceLab
                 .Select(i => Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture))));
     }
 
-    private static async Task SaveActualPlanAsync(SqlConnection connection, CapturedCommand captured, string path, CancellationToken ct)
+    private static async Task<PlanStats> SaveActualPlanAsync(SqlConnection connection, CapturedCommand captured, string path, CancellationToken ct)
     {
         await ExecuteAsync(connection, "SET STATISTICS XML ON;", ct);
         var plans = new List<string>();
@@ -492,6 +584,17 @@ internal static class PerformanceLab
         await File.WriteAllTextAsync(path, plans[0], ct);
         for (int i = 1; i < plans.Count; i++)
             await File.WriteAllTextAsync(Path.ChangeExtension(path, $".{i+1}.sqlplan"), plans[i], ct);
+
+        // Provider InfoMessage sometimes omits STATISTICS IO. Actual plans report
+        // per-operator runtime counters separately from the timed EF execution.
+        var counters = plans.SelectMany(xml => XDocument.Parse(xml).Descendants()
+            .Where(e => e.Name.LocalName == "RunTimeCountersPerThread")).ToArray();
+        long? Total(string name)
+        {
+            var values = counters.Select(e => (long?)e.Attribute(name)).Where(v => v.HasValue).ToArray();
+            return values.Length == 0 ? null : values.Sum(v => v!.Value);
+        }
+        return new PlanStats(Total("ActualLogicalReads"), Total("ActualLobLogicalReads"), counters.Length);
     }
 
     private static void Require(bool condition, string description, List<string> checks)
@@ -536,16 +639,21 @@ internal static class PerformanceLab
         }
         foreach (var scenario in results.Where(x => x.Phase == "before").Select(x => x.Scenario))
             Compare("indexes/" + scenario, "before", scenario, "after", scenario);
-        foreach (var phase in new[] { "before", "after" })
+        foreach (var scenario in results.Where(x => x.Phase == "before").Select(x => x.Scenario))
+            Compare("selected-indexes/" + scenario, "before", scenario, "selected", scenario);
+        foreach (var phase in new[] { "before", "after", "selected" })
         {
             Compare(phase + "/admin-offset-vs-keyset", phase, "admin-deep-offset", phase, "admin-deep-keyset");
             Compare(phase + "/customer-offset-vs-keyset", phase, "customer-deep-offset", phase, "customer-deep-keyset");
+            Compare(phase + "/technician-offset-vs-keyset", phase, "technician-deep-offset", phase, "technician-deep-keyset");
+            Compare(phase + "/admin-offset-page-keys", phase, "admin-deep-offset", phase, "admin-offset-page-keys");
             Compare(phase + "/include-vs-projection", phase, "full-entities-include", phase, "admin-deep-offset");
             Compare(phase + "/binary-vs-metadata", phase, "attachment-full-binary", phase, "attachment-metadata-only");
         }
         return File.WriteAllLinesAsync(path, rows, ct);
     }
 
+    private sealed record PlanStats(long? Reads, long? LobReads, int CounterNodes);
     private sealed record Cursor(DateTime CreatedAt, int ComplaintId);
     private sealed record ReportRow(int ComplaintId, string TicketNumber, string CustomerName, int? TechnicianId,
         string? TechnicianName, string DeviceType, string DeviceBrand, string DeviceModel, ComplaintStatus Status, DateTime CreatedAt);

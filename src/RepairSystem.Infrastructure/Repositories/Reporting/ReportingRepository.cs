@@ -46,20 +46,43 @@ public sealed class ReportingRepository(RepairDbContext db) : IReportingReposito
             ? source.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.ComplaintId)
             : source.OrderBy(x => x.CreatedAt).ThenBy(x => x.ComplaintId);
 
+    // CreatedAt is not unique. Use ComplaintId as the tie-breaker in both directions.
+    public static IQueryable<Complaint> After(IQueryable<Complaint> source, ComplaintCursor cursor, bool newestFirst) =>
+        newestFirst
+            ? source.Where(x => x.CreatedAt < cursor.CreatedAt ||
+                (x.CreatedAt == cursor.CreatedAt && x.ComplaintId < cursor.ComplaintId))
+            : source.Where(x => x.CreatedAt > cursor.CreatedAt ||
+                (x.CreatedAt == cursor.CreatedAt && x.ComplaintId > cursor.ComplaintId));
+
+    // Select only page keys first. The subsequent join retrieves the details of those
+    // keys in the same statement, rather than potentially looking up every skipped row.
+    // Scope and filters MUST already be applied to eligible. The join cannot add IDs.
+    public static IQueryable<Complaint> PageRows(IQueryable<Complaint> all, IQueryable<Complaint> eligible,
+        ComplaintSearch search)
+    {
+        if (search.UseCursor && search.Cursor is { } cursor)
+            eligible = After(eligible, cursor, search.NewestFirst);
+        var ordered = Order(eligible, search.NewestFirst);
+        var pageKeys = (search.UseCursor ? ordered : ordered.Skip((search.Page - 1) * search.PageSize))
+            .Take(search.PageSize + (search.UseCursor ? 1 : 0)).Select(x => x.ComplaintId);
+        return Order(all.Join(pageKeys, x => x.ComplaintId, id => id, (x, id) => x), search.NewestFirst);
+    }
+
     public async Task<ComplaintSearchPage> SearchAsync(ReportAccount actor, ComplaintSearch search, CancellationToken ct)
     {
-        var query = Filter(Scope(db.Complaints.AsNoTracking(), actor), search);
-        var count = await query.CountAsync(ct);
-        var rows = await Order(query, search.NewestFirst)
-            .Skip((search.Page - 1) * search.PageSize).Take(search.PageSize)
+        var all = db.Complaints.AsNoTracking();
+        var query = Filter(Scope(all, actor), search);
+        var count = await query.CountAsync(ct); // Preserve the existing matching-count contract.
+        var rows = await PageRows(all, query, search)
             .Select(x => new { x.ComplaintId, x.TicketNumber, CustomerName = x.Customer.FullName,
                 x.AssignedTechnicianId, TechnicianName = x.AssignedTechnician == null ? null : x.AssignedTechnician.FullName,
                 x.DeviceType, x.DeviceBrand, x.DeviceModel, x.Status, x.CreatedAt })
             .ToListAsync(ct);
         return new ComplaintSearchPage(search.Page, search.PageSize, count,
-            rows.Select(x => new ComplaintListEntry(x.ComplaintId, x.TicketNumber, x.CustomerName,
+            rows.Take(search.PageSize).Select(x => new ComplaintListEntry(x.ComplaintId, x.TicketNumber, x.CustomerName,
                 x.AssignedTechnicianId, x.TechnicianName, x.DeviceType, x.DeviceBrand,
-                x.DeviceModel, x.Status.ToString(), x.CreatedAt)).ToArray());
+                x.DeviceModel, x.Status.ToString(), x.CreatedAt)).ToArray(),
+            search.UseCursor ? rows.Count > search.PageSize : count > search.Page * search.PageSize);
     }
 
     public async Task<DashboardStatistics> GetStatisticsAsync(CancellationToken ct)

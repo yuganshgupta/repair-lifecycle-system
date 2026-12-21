@@ -87,7 +87,7 @@
     {
         <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
             <strong>@result.TotalCount matching complaint(s)</strong>
-            <span>Page @result.Page of @PageCount</span>
+            <span>Page @result.Page</span>
         </div>
         @if (result.Items.Count == 0)
         {
@@ -122,7 +122,7 @@
         }
         <div class="d-flex gap-2">
             <button class="btn btn-outline-secondary" disabled="@(_busy || result.Page <= 1)" @onclick="PreviousAsync">Previous</button>
-            <button class="btn btn-outline-secondary" disabled="@(_busy || result.Page >= PageCount)" @onclick="NextAsync">Next</button>
+            <button class="btn btn-outline-secondary" disabled="@(_busy || !result.HasMore || result.Page >= 100000)" @onclick="NextAsync">Next</button>
         </div>
     }
 </div>
@@ -140,7 +140,8 @@
     private Dictionary<string, string?> _applied = new();
     private int _page = 1;
     private readonly CancellationTokenSource _lifetime = new();
-    private int PageCount => Math.Max(1, (int)Math.Ceiling((_results?.TotalCount ?? 0) / (double)PageSize));
+    // Each visited page remembers the boundary that preceded it. The first has no cursor.
+    private readonly Dictionary<int, ComplaintListEntry> _boundaries = new();
 
     protected override async Task OnInitializedAsync()
     {
@@ -168,6 +169,7 @@
             if (_unassigned) _applied["unassignedOnly"] = "true";
             else if (_technicianId.HasValue) _applied["technicianId"] = _technicianId.Value.ToString(CultureInfo.InvariantCulture);
         }
+        _boundaries.Clear();
         return LoadAsync(1);
     }
 
@@ -181,7 +183,13 @@
         return ApplyAsync();
     }
     private Task PreviousAsync() => LoadAsync(Math.Max(1, _page - 1));
-    private Task NextAsync() => LoadAsync(_page + 1);
+    private Task NextAsync()
+    {
+        if (_busy || _page >= 100000 || _results is not { HasMore: true } result ||
+            result.Items.Count == 0) return Task.CompletedTask;
+        _boundaries[_page + 1] = result.Items[^1];
+        return LoadAsync(_page + 1);
+    }
     private Task RetryAsync() => LoadAsync(_page);
 
     private async Task LoadAsync(int page)
@@ -194,19 +202,21 @@
         var query = new Dictionary<string, string?>(_applied)
         {
             ["page"] = page.ToString(CultureInfo.InvariantCulture),
-            ["pageSize"] = PageSize.ToString(CultureInfo.InvariantCulture)
+            ["pageSize"] = PageSize.ToString(CultureInfo.InvariantCulture),
+            ["useCursor"] = "true"
         };
+        if (_boundaries.TryGetValue(page, out var boundary))
+        {
+            // SQL datetime2 represents UTC by convention and may deserialize as Unspecified.
+            query["afterCreatedAt"] = DateTime.SpecifyKind(boundary.CreatedAt, DateTimeKind.Utc)
+                .ToString("O", CultureInfo.InvariantCulture);
+            query["afterComplaintId"] = boundary.ComplaintId.ToString(CultureInfo.InvariantCulture);
+        }
         try
         {
             var result = await Reporting.GetAsync<ComplaintSearchPage>(QueryHelpers.AddQueryString("complaints", query), _lifetime.Token);
-            // Records may change between pages. Return to a valid page if the last page disappeared.
-            var last = Math.Max(1, (int)Math.Ceiling(result.TotalCount / (double)PageSize));
-            if (page > last)
-            {
-                _page = last;
-                query["page"] = last.ToString(CultureInfo.InvariantCulture);
-                result = await Reporting.GetAsync<ComplaintSearchPage>(QueryHelpers.AddQueryString("complaints", query), _lifetime.Token);
-            }
+            // A mutation may make a later cursor page empty. Previous and Reset remain
+            // available; never silently switch to a different offset.
             _results = result;
         }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }

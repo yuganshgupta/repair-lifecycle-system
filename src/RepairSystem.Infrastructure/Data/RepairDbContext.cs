@@ -206,6 +206,15 @@ public class RepairDbContext : DbContext
             .HasIndex(complaint => complaint.TicketNumber)
             .IsUnique();
 
+        // Batch F: chronological paging and customer-scoped chronological paging.
+        // Preserve existing FK indexes for the current assignment and workload queries.
+        modelBuilder.Entity<Complaint>().HasIndex(x => x.CustomerId);
+        modelBuilder.Entity<Complaint>().HasIndex(x => x.AssignedTechnicianId);
+        modelBuilder.Entity<Complaint>().HasIndex(x => new { x.CreatedAt, x.ComplaintId })
+            .HasDatabaseName("IX_Complaints_CreatedAt_ComplaintId").IsDescending(true, true);
+        modelBuilder.Entity<Complaint>().HasIndex(x => new { x.CustomerId, x.CreatedAt, x.ComplaintId })
+            .HasDatabaseName("IX_Complaints_CustomerId_CreatedAt_ComplaintId").IsDescending(false, true, true);
+
         modelBuilder.Entity<Complaint>()
             .HasOne(complaint => complaint.Customer)
             .WithMany()

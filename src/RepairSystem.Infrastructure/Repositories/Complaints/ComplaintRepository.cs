@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using RepairSystem.Application.Contracts.Complaints;
+using Microsoft.EntityFrameworkCore;
 using RepairSystem.Application.Interfaces.Complaints;
 using RepairSystem.Domain.Entities;
 using RepairSystem.Domain.Enums;
@@ -15,14 +16,18 @@ public sealed class ComplaintRepository : IComplaintRepository
         _context = context;
     }
 
-    public async Task<IReadOnlyList<Complaint>> GetByCustomerIdAsync(
-        int customerId)
+    public async Task<IReadOnlyList<CustomerComplaintDto>> GetByCustomerIdAsync(int customerId)
     {
-        return await _context.Complaints
-            .AsNoTracking()
-            .Where(complaint => complaint.CustomerId == customerId)
-            .OrderByDescending(complaint => complaint.CreatedAt)
-            .ToListAsync();
+        return await _context.Complaints.AsNoTracking()
+            .Where(c => c.CustomerId == customerId)
+            .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.ComplaintId)
+            .Select(c => new CustomerComplaintDto
+            {
+                ComplaintId = c.ComplaintId, TicketNumber = c.TicketNumber,
+                DeviceType = c.DeviceType, DeviceBrand = c.DeviceBrand, DeviceModel = c.DeviceModel,
+                IssueDescription = c.IssueDescription, Status = c.Status.ToString(),
+                CreatedAt = c.CreatedAt, UpdatedAt = c.UpdatedAt
+            }).ToListAsync();
     }
 
     public async Task AddAsync(Complaint complaint)
@@ -32,17 +37,22 @@ public sealed class ComplaintRepository : IComplaintRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task<IReadOnlyList<Complaint>> GetAssignedToTechnicianAsync(
-    int technicianId)
-    {
-        return await _context.Complaints
-            .AsNoTracking()
-            .Where(complaint =>
-                complaint.AssignedTechnicianId == technicianId)
-            .Include(complaint => complaint.Customer)
-            .OrderByDescending(complaint => complaint.CreatedAt)
-            .ToListAsync();
-    }
+    // SQL projection returns the fields consumed by the technician dashboard.
+    // It never materializes a full User (including PasswordHash).
+    public static IQueryable<TechnicianComplaintDto> AssignedProjection(IQueryable<Complaint> source, int technicianId) =>
+        source.Where(c => c.AssignedTechnicianId == technicianId)
+            .OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.ComplaintId)
+            .Select(c => new TechnicianComplaintDto
+            {
+                ComplaintId = c.ComplaintId, TicketNumber = c.TicketNumber, CustomerName = c.Customer.FullName,
+                DeviceType = c.DeviceType, DeviceBrand = c.DeviceBrand, DeviceModel = c.DeviceModel,
+                SerialNumber = c.SerialNumber, IssueDescription = c.IssueDescription,
+                ClaimedWarranty = c.ClaimedWarranty, Status = c.Status.ToString(),
+                CreatedAt = c.CreatedAt, UpdatedAt = c.UpdatedAt
+            });
+
+    public async Task<IReadOnlyList<TechnicianComplaintDto>> GetAssignedToTechnicianAsync(int technicianId) =>
+        await AssignedProjection(_context.Complaints.AsNoTracking(), technicianId).ToListAsync();
 
     public async Task<Complaint?> GetByIdAsync(int complaintId)
     {
@@ -70,16 +80,18 @@ public sealed class ComplaintRepository : IComplaintRepository
         await _context.SaveChangesAsync();
     }
 
-    public async Task<IReadOnlyList<Complaint>> GetUnassignedAsync()
+    public async Task<IReadOnlyList<AdminUnassignedComplaintDto>> GetUnassignedAsync()
     {
-        return await _context.Complaints
-            .AsNoTracking()
-            .Where(complaint =>
-                complaint.AssignedTechnicianId == null &&
-                complaint.Status == ComplaintStatus.Submitted)
-            .Include(complaint => complaint.Customer)
-            .OrderBy(complaint => complaint.CreatedAt)
-            .ToListAsync();
+        return await _context.Complaints.AsNoTracking()
+            .Where(c => c.AssignedTechnicianId == null && c.Status == ComplaintStatus.Submitted)
+            .OrderBy(c => c.CreatedAt).ThenBy(c => c.ComplaintId)
+            .Select(c => new AdminUnassignedComplaintDto
+            {
+                ComplaintId = c.ComplaintId, TicketNumber = c.TicketNumber, CustomerName = c.Customer.FullName,
+                DeviceType = c.DeviceType, DeviceBrand = c.DeviceBrand, DeviceModel = c.DeviceModel,
+                IssueDescription = c.IssueDescription, ClaimedWarranty = c.ClaimedWarranty,
+                Status = c.Status.ToString(), CreatedAt = c.CreatedAt
+            }).ToListAsync();
     }
 
     public async Task<bool> HasRepairMilestoneEvidenceAsync(
@@ -164,15 +176,17 @@ public sealed class ComplaintRepository : IComplaintRepository
         await transaction.CommitAsync();
     }
 
-    public async Task<IReadOnlyList<ComplaintStatusHistory>>
-        GetStatusHistoryByComplaintIdAsync(int complaintId)
+    public async Task<IReadOnlyList<CustomerComplaintHistoryDto>> GetStatusHistoryByComplaintIdAsync(int complaintId)
     {
-        return await _context.ComplaintStatusHistories
-            .AsNoTracking()
-            .Where(history => history.ComplaintId == complaintId)
-            .Include(history => history.ChangedByUser)
-            .OrderBy(history => history.ChangedAt)
-            .ThenBy(history => history.ComplaintStatusHistoryId)
-            .ToListAsync();
+        return await _context.ComplaintStatusHistories.AsNoTracking()
+            .Where(h => h.ComplaintId == complaintId)
+            .OrderBy(h => h.ChangedAt).ThenBy(h => h.ComplaintStatusHistoryId)
+            .Select(h => new CustomerComplaintHistoryDto
+            {
+                HistoryId = h.ComplaintStatusHistoryId,
+                PreviousStatus = h.PreviousStatus.HasValue ? h.PreviousStatus.Value.ToString() : null,
+                NewStatus = h.NewStatus.ToString(), ChangedByName = h.ChangedByUser.FullName,
+                ChangedByRole = h.ChangedByUser.Role.ToString(), ChangedAt = h.ChangedAt
+            }).ToListAsync();
     }
 }

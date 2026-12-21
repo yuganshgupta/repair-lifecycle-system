@@ -1,16 +1,17 @@
-﻿using RepairSystem.Domain.Entities;
+﻿using RepairSystem.Application.Contracts.Complaints;
+using RepairSystem.Domain.Entities;
 using RepairSystem.Domain.Enums;
 
 namespace RepairSystem.Application.Interfaces.Complaints;
 
 public interface IComplaintRepository
 {
-    Task<IReadOnlyList<Complaint>> GetByCustomerIdAsync(
+    Task<IReadOnlyList<CustomerComplaintDto>> GetByCustomerIdAsync(
         int customerId);
 
     Task AddAsync(Complaint complaint);
 
-    Task<IReadOnlyList<Complaint>> GetAssignedToTechnicianAsync(
+    Task<IReadOnlyList<TechnicianComplaintDto>> GetAssignedToTechnicianAsync(
     int technicianId);
 
     Task<Complaint?> GetByIdAsync(int complaintId);
@@ -20,7 +21,7 @@ public interface IComplaintRepository
     ComplaintStatusHistory history,
     BusinessActivityEvent activity);
 
-    Task<IReadOnlyList<Complaint>> GetUnassignedAsync();
+    Task<IReadOnlyList<AdminUnassignedComplaintDto>> GetUnassignedAsync();
 
     Task<bool> HasRepairMilestoneEvidenceAsync(
         int complaintId, ComplaintStatus currentStatus);
@@ -39,6 +40,6 @@ public interface IComplaintRepository
     ComplaintStatusHistory history,
     Func<Complaint, BusinessActivityEvent> createActivity);
 
-    Task<IReadOnlyList<ComplaintStatusHistory>>
+    Task<IReadOnlyList<CustomerComplaintHistoryDto>>
         GetStatusHistoryByComplaintIdAsync(int complaintId);
 }

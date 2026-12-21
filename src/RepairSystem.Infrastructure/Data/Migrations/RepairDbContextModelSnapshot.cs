@@ -214,6 +214,14 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.HasIndex("TicketNumber")
                         .IsUnique();
 
+                    b.HasIndex("CreatedAt", "ComplaintId")
+                        .IsDescending()
+                        .HasDatabaseName("IX_Complaints_CreatedAt_ComplaintId");
+
+                    b.HasIndex("CustomerId", "CreatedAt", "ComplaintId")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("IX_Complaints_CustomerId_CreatedAt_ComplaintId");
+
                     b.ToTable("Complaints");
                 });
 

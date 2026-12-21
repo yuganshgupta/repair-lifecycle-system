@@ -46,7 +46,7 @@ public sealed record ComplaintListEntry(int ComplaintId, string TicketNumber,
     string CustomerName, int? TechnicianId, string? TechnicianName, string DeviceType,
     string DeviceBrand, string DeviceModel, string Status, DateTime CreatedAt);
 public sealed record ComplaintSearchPage(int Page, int PageSize, int TotalCount,
-    IReadOnlyList<ComplaintListEntry> Items);
+    IReadOnlyList<ComplaintListEntry> Items, bool HasMore = false);
 public sealed record StatusCount(string Status, int Count);
 public sealed record TechnicianWorkload(int TechnicianId, string Name, int OpenComplaints);
 public sealed record DashboardStatistics(IReadOnlyList<StatusCount> Statuses,

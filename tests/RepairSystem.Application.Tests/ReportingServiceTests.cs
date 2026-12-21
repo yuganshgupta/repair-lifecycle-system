@@ -96,6 +96,47 @@ public sealed class ReportingServiceTests
     }
 
     [TestMethod]
+    public async Task Cursor_NormalizesUtcAndPreservesAuthenticatedScope()
+    {
+        var repo = new Repo();
+        var instant = new DateTimeOffset(2026, 12, 1, 5, 30, 0, TimeSpan.FromHours(5.5));
+        await new ReportingService(repo).SearchAsync(2, new ComplaintSearchRequest
+        {
+            UseCursor = true, Page = 2, AfterCreatedAt = instant, AfterComplaintId = 17
+        }, Ct);
+        Assert.AreEqual(new ReportAccount(2, UserRole.Customer, true), repo.LastActor);
+        Assert.IsTrue(repo.LastFilter!.UseCursor);
+        Assert.AreEqual(new ComplaintCursor(instant.UtcDateTime, 17), repo.LastFilter.Cursor);
+    }
+
+    [TestMethod]
+    public async Task Cursor_RejectsIncompleteOrIncompatibleBoundaries()
+    {
+        var repo = new Repo();
+        var service = new ReportingService(repo);
+        var date = DateTimeOffset.UtcNow;
+        ComplaintSearchRequest[] invalid =
+        [
+            new() { AfterComplaintId = 2 },
+            new() { UseCursor = true, Page = 2 },
+            new() { UseCursor = true, Page = 2, AfterCreatedAt = date },
+            new() { UseCursor = true, Page = 2, AfterComplaintId = 5 },
+            new() { UseCursor = true, Page = 2, AfterCreatedAt = date, AfterComplaintId = 0 },
+            new() { UseCursor = true, Page = 1, AfterCreatedAt = date, AfterComplaintId = 5 },
+            new() { Page = 2, AfterCreatedAt = date, AfterComplaintId = 5 }
+        ];
+        foreach (var request in invalid)
+        {
+            var ex = await Assert.ThrowsExactlyAsync<WorkflowException>(() => service.SearchAsync(2, request, Ct));
+            Assert.AreEqual(WorkflowError.Invalid, ex.Error);
+        }
+        Assert.AreEqual(0, repo.SearchCalls);
+        await service.SearchAsync(2, new() { UseCursor = true }, Ct);
+        Assert.IsTrue(repo.LastFilter!.UseCursor);
+        Assert.IsNull(repo.LastFilter.Cursor);
+    }
+
+    [TestMethod]
     public async Task Search_InactiveAccountNeverQueriesComplaints()
     {
         var repo = new Repo();

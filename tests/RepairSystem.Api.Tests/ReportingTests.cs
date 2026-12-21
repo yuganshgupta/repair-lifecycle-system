@@ -78,6 +78,54 @@ public sealed class ReportingTests
     }
 
     [TestMethod]
+    public void Cursor_RespectsScopeAndTimestampTieInBothDirections()
+    {
+        var all = Complaints();
+        var scoped = ReportingRepository.Scope(all, new(10, UserRole.Customer, true));
+        var newest = new ComplaintSearch(null, null, null, false, null, null, true, 2, 1,
+            true, new ComplaintCursor(Day, 3));
+        CollectionAssert.AreEqual(new[] { 1 }, ReportingRepository.PageRows(all, scoped, newest)
+            .Select(x => x.ComplaintId).ToArray());
+        var oldest = newest with { NewestFirst = false, Cursor = new ComplaintCursor(Day, 1) };
+        CollectionAssert.AreEqual(new[] { 3 }, ReportingRepository.PageRows(all, scoped, oldest)
+            .Select(x => x.ComplaintId).ToArray());
+        // A cursor containing another customer's ID cannot grant access.
+        var unrelated = newest with { Cursor = new ComplaintCursor(Day.AddDays(1), 2) };
+        CollectionAssert.AreEqual(new[] { 3, 1 }, ReportingRepository.PageRows(all, scoped, unrelated)
+            .Select(x => x.ComplaintId).ToArray());
+    }
+
+    [TestMethod]
+    public void IndexAndProjectionQueries_TranslateWithoutConnecting()
+    {
+        using var db = new RepairDbContext(new DbContextOptionsBuilder<RepairDbContext>()
+            .UseSqlServer("Server=(localdb)\\MSSQLLocalDB;Database=ReportingSqlTranslation;Trusted_Connection=True;TrustServerCertificate=True")
+            .Options);
+        var all = db.Complaints.AsNoTracking();
+        var scope = ReportingRepository.Scope(all, new(10, UserRole.Customer, true));
+        var request = new ComplaintSearch(null, null, null, false, null, null, true, 2, 20);
+        var offsetSql = ReportingRepository.PageRows(all, scope, request)
+            .Select(x => new { x.ComplaintId, x.Customer.FullName }).ToQueryString();
+        StringAssert.Contains(offsetSql, "OFFSET");
+        StringAssert.Contains(offsetSql, "CustomerId");
+        var cursorSql = ReportingRepository.PageRows(all, scope,
+                request with { UseCursor = true, Cursor = new ComplaintCursor(Day, 3) })
+            .Select(x => new { x.ComplaintId, x.Customer.FullName }).ToQueryString();
+        Assert.IsFalse(cursorSql.Contains("OFFSET", StringComparison.OrdinalIgnoreCase));
+        StringAssert.Contains(cursorSql, "CreatedAt");
+        StringAssert.Contains(cursorSql, "CustomerId");
+
+        var assignedSql = RepairSystem.Infrastructure.Repositories.Complaints.ComplaintRepository
+            .AssignedProjection(all, 20).ToQueryString();
+        StringAssert.Contains(assignedSql, "FullName");
+        Assert.IsFalse(assignedSql.Contains("PasswordHash", StringComparison.OrdinalIgnoreCase));
+
+        var indexes = db.Model.FindEntityType(typeof(Complaint))!.GetIndexes();
+        Assert.IsTrue(indexes.Any(i => i.GetDatabaseName() == "IX_Complaints_CreatedAt_ComplaintId"));
+        Assert.IsTrue(indexes.Any(i => i.GetDatabaseName() == "IX_Complaints_CustomerId_CreatedAt_ComplaintId"));
+    }
+
+    [TestMethod]
     public void Pdf_ProducesDocumentWithMultiplePagesAndStoredPhoto()
     {
         var report = SampleReport() with
@@ -142,7 +190,7 @@ public sealed class ReportingTests
         Assert.AreEqual(HttpStatusCode.OK, response.StatusCode);
         Assert.AreEqual("application/pdf", response.Content.Headers.ContentType?.MediaType);
         Assert.AreEqual("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
-        Assert.IsTrue(response.Headers.CacheControl?.NoStore == true);
+        Assert.IsTrue(response.Headers.CacheControl?.NoStore ?? false);
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.IsTrue(bytes.AsSpan().StartsWith("%PDF-"u8));
     }

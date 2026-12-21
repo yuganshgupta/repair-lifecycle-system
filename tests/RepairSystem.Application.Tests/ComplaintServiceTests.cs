@@ -719,11 +719,11 @@ public sealed class ComplaintServiceTests
 
         public int HistoryReadCallCount { get; private set; }
 
-        public Task<IReadOnlyList<Complaint>> GetByCustomerIdAsync(
+        public Task<IReadOnlyList<CustomerComplaintDto>> GetByCustomerIdAsync(
             int customerId)
         {
-            return Task.FromResult<IReadOnlyList<Complaint>>(
-                Array.Empty<Complaint>());
+            return Task.FromResult<IReadOnlyList<CustomerComplaintDto>>(
+                Array.Empty<CustomerComplaintDto>());
         }
 
         public Task AddAsync(Complaint complaint)
@@ -769,17 +769,17 @@ public sealed class ComplaintServiceTests
             RecordedBusinessActivities.Add(activity);
         }
 
-        public Task<IReadOnlyList<Complaint>> GetAssignedToTechnicianAsync(
+        public Task<IReadOnlyList<TechnicianComplaintDto>> GetAssignedToTechnicianAsync(
             int technicianId)
         {
-            return Task.FromResult<IReadOnlyList<Complaint>>(
-                Array.Empty<Complaint>());
+            return Task.FromResult<IReadOnlyList<TechnicianComplaintDto>>(
+                Array.Empty<TechnicianComplaintDto>());
         }
 
-        public Task<IReadOnlyList<Complaint>> GetUnassignedAsync()
+        public Task<IReadOnlyList<AdminUnassignedComplaintDto>> GetUnassignedAsync()
         {
-            return Task.FromResult<IReadOnlyList<Complaint>>(
-                Array.Empty<Complaint>());
+            return Task.FromResult<IReadOnlyList<AdminUnassignedComplaintDto>>(
+                Array.Empty<AdminUnassignedComplaintDto>());
         }
 
         public Task<Complaint?> GetByIdAsync(int complaintId)
@@ -791,12 +791,18 @@ public sealed class ComplaintServiceTests
             return Task.FromResult(complaint);
         }
 
-        public Task<IReadOnlyList<ComplaintStatusHistory>>
+        public Task<IReadOnlyList<CustomerComplaintHistoryDto>>
             GetStatusHistoryByComplaintIdAsync(int complaintId)
         {
             HistoryReadCallCount++;
 
-            return Task.FromResult(StatusHistoryToReturn);
+            return Task.FromResult<IReadOnlyList<CustomerComplaintHistoryDto>>(StatusHistoryToReturn.Select(h =>
+                new CustomerComplaintHistoryDto
+                {
+                    HistoryId = h.ComplaintStatusHistoryId, PreviousStatus = h.PreviousStatus?.ToString(),
+                    NewStatus = h.NewStatus.ToString(), ChangedByName = h.ChangedByUser.FullName,
+                    ChangedByRole = h.ChangedByUser.Role.ToString(), ChangedAt = h.ChangedAt
+                }).ToArray());
         }
 
         public Task SaveAssignmentAsync(

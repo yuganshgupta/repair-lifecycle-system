@@ -22,10 +22,7 @@ public sealed class ComplaintService : IComplaintService
     public async Task<IReadOnlyList<CustomerComplaintDto>>
         GetCustomerComplaintsAsync(int customerId)
     {
-        var complaints =
-            await _complaintRepository.GetByCustomerIdAsync(customerId);
-
-        return complaints.Select(MapToDto).ToList();
+        return await _complaintRepository.GetByCustomerIdAsync(customerId);
     }
 
     public async Task<CustomerComplaintDto> CreateCustomerComplaintAsync(
@@ -121,32 +118,7 @@ public sealed class ComplaintService : IComplaintService
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(technicianId);
 
-        var complaints =
-            await _complaintRepository.GetAssignedToTechnicianAsync(
-                technicianId);
-
-        return complaints.Select(complaint =>
-            new TechnicianComplaintDto
-            {
-                ComplaintId = complaint.ComplaintId,
-                TicketNumber = complaint.TicketNumber,
-
-                CustomerName = complaint.Customer.FullName,
-
-                DeviceType = complaint.DeviceType,
-                DeviceBrand = complaint.DeviceBrand,
-                DeviceModel = complaint.DeviceModel,
-                SerialNumber = complaint.SerialNumber,
-
-                IssueDescription = complaint.IssueDescription,
-                ClaimedWarranty = complaint.ClaimedWarranty,
-
-                Status = complaint.Status.ToString(),
-
-                CreatedAt = complaint.CreatedAt,
-                UpdatedAt = complaint.UpdatedAt
-            })
-            .ToList();
+        return await _complaintRepository.GetAssignedToTechnicianAsync(technicianId);
     }
 
     public async Task<ComplaintAssignmentResult> AssignTechnicianAsync(
@@ -257,24 +229,7 @@ public sealed class ComplaintService : IComplaintService
     public async Task<IReadOnlyList<AdminUnassignedComplaintDto>>
     GetUnassignedComplaintsAsync()
     {
-        var complaints =
-            await _complaintRepository.GetUnassignedAsync();
-
-        return complaints.Select(complaint =>
-            new AdminUnassignedComplaintDto
-            {
-                ComplaintId = complaint.ComplaintId,
-                TicketNumber = complaint.TicketNumber,
-                CustomerName = complaint.Customer.FullName,
-                DeviceType = complaint.DeviceType,
-                DeviceBrand = complaint.DeviceBrand,
-                DeviceModel = complaint.DeviceModel,
-                IssueDescription = complaint.IssueDescription,
-                ClaimedWarranty = complaint.ClaimedWarranty,
-                Status = complaint.Status.ToString(),
-                CreatedAt = complaint.CreatedAt
-            })
-            .ToList();
+        return await _complaintRepository.GetUnassignedAsync();
     }
 
 
@@ -417,24 +372,7 @@ public sealed class ComplaintService : IComplaintService
             return null;
 
         // Retrieve history only after ownership is established.
-        var history =
-            await _complaintRepository.GetStatusHistoryByComplaintIdAsync(
-                complaintId);
-
-        return history.Select(item => new CustomerComplaintHistoryDto
-        {
-            HistoryId = item.ComplaintStatusHistoryId,
-
-            PreviousStatus = item.PreviousStatus?.ToString(),
-
-            NewStatus = item.NewStatus.ToString(),
-
-            ChangedByName = item.ChangedByUser.FullName,
-
-            ChangedByRole = item.ChangedByUser.Role.ToString(),
-
-            ChangedAt = item.ChangedAt
-        }).ToList();
+        return await _complaintRepository.GetStatusHistoryByComplaintIdAsync(complaintId);
     }
 
 }
