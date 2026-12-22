@@ -15,7 +15,7 @@ public interface IUserRepository
 
     Task<User?> GetByIdAsync(int userId);
 
-    Task UpdateAsync(User user);
+    Task UpdateAsync(User user, BusinessActivityEvent? activity = null);
 
     // Persist tracked profile edits and their audit event in the same save.
     Task SaveProfileChangesAsync(User user, int actorUserId, string actorName);
@@ -26,6 +26,6 @@ public interface IUserRepository
 
     Task<bool> HasOpenComplaintsAsync(int userId, UserRole role);
 
-    // All reads and writes for an account change share one serializable transaction.
+    // All reads and writes for an account-sensitive operation share one serializable transaction.
     Task<T> ExecuteAccountChangeAsync<T>(Func<Task<T>> operation);
 }

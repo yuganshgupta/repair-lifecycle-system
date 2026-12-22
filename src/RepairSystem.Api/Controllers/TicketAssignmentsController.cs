@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RepairSystem.Application.Contracts.Assignments;
-using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Services.Assignments;
 
 namespace RepairSystem.Api.Controllers;
@@ -34,17 +33,6 @@ public sealed class TicketAssignmentsController(TicketAssignmentService service)
     {
         if (!int.TryParse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id) || id <= 0)
             return Unauthorized();
-        try { return await action(id); }
-        catch (WorkflowException ex)
-        {
-            return ex.Error switch
-            {
-                WorkflowError.Invalid => BadRequest(new { message = ex.Message }),
-                WorkflowError.Forbidden => StatusCode(403, new { message = ex.Message }),
-                WorkflowError.NotFound => NotFound(new { message = ex.Message }),
-                WorkflowError.Conflict => Conflict(new { message = ex.Message }),
-                _ => StatusCode(500)
-            };
-        }
+        return await action(id);
     }
 }

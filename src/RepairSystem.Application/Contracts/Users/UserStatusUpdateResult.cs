@@ -7,5 +7,6 @@ public enum UserStatusUpdateResult
     AlreadyInRequestedState,
     CannotDeactivateOwnAccount,
     CannotDeactivateLastActiveAdmin,
-    HasOpenComplaints
+    HasOpenComplaints,
+    Forbidden
 }

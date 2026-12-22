@@ -496,6 +496,34 @@ public sealed class ComplaintServiceTests
     }
 
     [TestMethod]
+    public async Task CreateComplaint_RejectsInactiveCustomerInsideTransaction()
+    {
+        var repository = new FakeComplaintRepository();
+        var users = new FakeUserRepository
+        {
+            UserToReturn = new User { UserId = 1, Role = UserRole.Customer, IsActive = false }
+        };
+        var ex = await Assert.ThrowsExactlyAsync<RepairSystem.Application.Contracts.RepairWorkflow.WorkflowException>(
+            () => new ComplaintService(repository, users).CreateCustomerComplaintAsync(1, new()));
+        Assert.AreEqual(RepairSystem.Application.Contracts.RepairWorkflow.WorkflowError.Forbidden, ex.Error);
+        Assert.AreEqual(0, repository.AddWithHistoryCallCount);
+        Assert.AreEqual(1, users.TransactionCount);
+    }
+
+    [TestMethod]
+    public async Task AssignComplaint_RejectsFormerAdministrator()
+    {
+        var repository = new FakeComplaintRepository { ComplaintToReturn = CreateSubmittedComplaint() };
+        var users = CreateActiveTechnicianRepository();
+        users.AdditionalUsers[5].Role = UserRole.Customer;
+        var ex = await Assert.ThrowsExactlyAsync<RepairSystem.Application.Contracts.RepairWorkflow.WorkflowException>(
+            () => new ComplaintService(repository, users).AssignTechnicianAsync(101, 20, 5));
+        Assert.AreEqual(RepairSystem.Application.Contracts.RepairWorkflow.WorkflowError.Forbidden, ex.Error);
+        Assert.AreEqual(0, repository.SaveAssignmentCallCount);
+        Assert.AreEqual(1, users.TransactionCount);
+    }
+
+    [TestMethod]
     public async Task CreateCustomerComplaintAsync_CreatesInitialSubmittedHistory()
     {
         var repository = new FakeComplaintRepository();
@@ -874,7 +902,7 @@ public sealed class ComplaintServiceTests
             return Task.FromResult(result);
         }
 
-        public Task UpdateAsync(User user)
+        public Task UpdateAsync(User user, BusinessActivityEvent? activity = null)
         {
             return Task.CompletedTask;
         }
@@ -887,8 +915,12 @@ public sealed class ComplaintServiceTests
         public Task<bool> HasOpenComplaintsAsync(int userId, UserRole role)
             => Task.FromResult(HasOpenComplaints);
 
+        public int TransactionCount { get; private set; }
         public Task<T> ExecuteAccountChangeAsync<T>(Func<Task<T>> operation)
-            => operation();
+        {
+            TransactionCount++;
+            return operation();
+        }
 
         public Task<bool> IsActiveInRoleAsync(int userId, UserRole role, CancellationToken ct)
             => throw new NotSupportedException();

@@ -215,25 +215,6 @@ public sealed class RepairWorkflowController : ControllerBase
         {
             return await operation(userId);
         }
-        catch (WorkflowException ex)
-        {
-            return ex.Error switch
-            {
-                WorkflowError.Invalid =>
-                    BadRequest(new { message = ex.Message }),
-
-                WorkflowError.Forbidden =>
-                    StatusCode(403, new { message = ex.Message }),
-
-                WorkflowError.NotFound =>
-                    NotFound(new { message = ex.Message }),
-
-                WorkflowError.Conflict =>
-                    Conflict(new { message = ex.Message }),
-
-                _ => StatusCode(500)
-            };
-        }
         catch (ArgumentException ex)
         {
             return BadRequest(new { message = ex.Message });

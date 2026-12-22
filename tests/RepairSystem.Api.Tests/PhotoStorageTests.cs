@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using RepairSystem.Api.Controllers;
+using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Interfaces.RepairWorkflow;
 using RepairSystem.Application.Services.RepairWorkflow;
 using RepairSystem.Domain.Entities;
@@ -129,9 +130,10 @@ public sealed class PhotoStorageTests
         var controller = CreateController(repository, Path.GetTempPath());
         var bytes = Png();
         using var input = new MemoryStream(bytes);
-        var result = await controller.UploadAttachment(10, 0,
-            new FormFile(input, 0, bytes.Length, "file", "evidence.png"), default);
-        Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+        var ex = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            controller.UploadAttachment(10, 0,
+                new FormFile(input, 0, bytes.Length, "file", "evidence.png"), default));
+        Assert.AreEqual(WorkflowError.NotFound, ex.Error);
         Assert.IsNull(repository.Saved);
     }
 
@@ -155,8 +157,9 @@ public sealed class PhotoStorageTests
         var repository = new EvidenceRepository { Saved = NewAttachment(Png()) };
         repository.Complaint.CustomerId = 8;
         var controller = CreateController(repository, Path.GetTempPath());
-        var result = await controller.DownloadAttachment(10, 50, default);
-        Assert.IsInstanceOfType<NotFoundObjectResult>(result);
+        var ex = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            controller.DownloadAttachment(10, 50, default));
+        Assert.AreEqual(WorkflowError.NotFound, ex.Error);
         Assert.AreEqual(0, repository.SingleReads);
     }
 
@@ -166,8 +169,9 @@ public sealed class PhotoStorageTests
         var repository = new EvidenceRepository { Saved = NewAttachment(Png()) };
         repository.Saved!.ComplaintId = 11;
         var controller = CreateController(repository, Path.GetTempPath());
-        Assert.IsInstanceOfType<NotFoundObjectResult>(
-            await controller.DownloadAttachment(10, 50, default));
+        var ex = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            controller.DownloadAttachment(10, 50, default));
+        Assert.AreEqual(WorkflowError.NotFound, ex.Error);
     }
 
     [TestMethod]

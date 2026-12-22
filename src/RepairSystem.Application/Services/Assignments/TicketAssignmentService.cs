@@ -18,7 +18,10 @@ public sealed class TicketAssignmentService(ITicketAssignmentRepository reposito
         return new AssignmentBoardDto(admin, tickets, technicians);
     }
 
-    public async Task ClaimAsync(int complaintId, int actorId, CancellationToken ct)
+    public Task ClaimAsync(int complaintId, int actorId, CancellationToken ct) =>
+        repository.ExecuteWriteAsync(() => ClaimCoreAsync(complaintId, actorId, ct), ct);
+
+    private async Task ClaimCoreAsync(int complaintId, int actorId, CancellationToken ct)
     {
         var actor = await GetActorAsync(actorId, ct);
         if (actor.Role != UserRole.Technician)
@@ -43,7 +46,10 @@ public sealed class TicketAssignmentService(ITicketAssignmentRepository reposito
         await repository.SaveAsync(history, activity, ct);
     }
 
-    public async Task MoveAsync(int complaintId, int actorId, MoveAssignmentRequest request, CancellationToken ct)
+    public Task MoveAsync(int complaintId, int actorId, MoveAssignmentRequest request, CancellationToken ct) =>
+        repository.ExecuteWriteAsync(() => MoveCoreAsync(complaintId, actorId, request, ct), ct);
+
+    private async Task MoveCoreAsync(int complaintId, int actorId, MoveAssignmentRequest request, CancellationToken ct)
     {
         var actor = await GetActorAsync(actorId, ct);
         var complaint = await GetComplaintAsync(complaintId, ct);

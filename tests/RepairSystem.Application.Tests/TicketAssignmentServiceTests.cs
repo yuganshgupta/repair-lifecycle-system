@@ -23,6 +23,7 @@ public class TicketAssignmentServiceTests
         Assert.AreEqual(ComplaintStatus.Assigned, repo.History!.NewStatus);
         Assert.AreEqual(BusinessActivityType.TechnicianClaimed, repo.Activity!.EventType);
         Assert.AreEqual(1, repo.SaveCount);
+        Assert.AreEqual(1, repo.TransactionCount);
     }
 
     [TestMethod]
@@ -117,6 +118,15 @@ public class TicketAssignmentServiceTests
         public ComplaintStatusHistory? History { get; private set; }
         public BusinessActivityEvent? Activity { get; private set; }
         public int SaveCount { get; private set; }
+        public int TransactionCount { get; private set; }
+        private bool _inWrite;
+        public async Task ExecuteWriteAsync(Func<Task> operation, CancellationToken ct)
+        {
+            TransactionCount++;
+            _inWrite = true;
+            try { await operation(); }
+            finally { _inWrite = false; }
+        }
         public Fake(ComplaintStatus status = ComplaintStatus.Submitted)
         {
             Ticket = new Complaint { ComplaintId = 101, CustomerId = 1, TicketNumber = "TKT-TEST",
@@ -133,6 +143,7 @@ public class TicketAssignmentServiceTests
         public Task<IReadOnlyList<AssignmentTicketDto>> GetBoardAsync(int? id, CancellationToken ct) => Task.FromResult<IReadOnlyList<AssignmentTicketDto>>([]);
         public Task SaveAsync(ComplaintStatusHistory? history, BusinessActivityEvent activity, CancellationToken ct)
         {
+            Assert.IsTrue(_inWrite);
             History = history; Activity = activity; SaveCount++;
             return Task.CompletedTask;
         }

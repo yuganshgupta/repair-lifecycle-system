@@ -18,7 +18,7 @@ public sealed class FakeTokenAccountRepository : IUserRepository
     public Task<User?> FindByEmailAsync(string email) => throw new NotSupportedException();
     public Task<IReadOnlyList<User>> GetAllAsync() => throw new NotSupportedException();
     public Task<User?> GetByIdAsync(int userId) => throw new NotSupportedException();
-    public Task UpdateAsync(User user) => throw new NotSupportedException();
+    public Task UpdateAsync(User user, BusinessActivityEvent? activity = null) => throw new NotSupportedException();
     public Task SaveProfileChangesAsync(User user, int actorUserId, string actorName) => throw new NotSupportedException();
     public Task<int> CountActiveAdminsAsync() => throw new NotSupportedException();
     public Task<bool> HasOpenComplaintsAsync(int userId, UserRole role) => throw new NotSupportedException();

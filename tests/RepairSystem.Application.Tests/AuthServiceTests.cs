@@ -315,6 +315,9 @@ public sealed class AuthServiceTests
         var service = new AuthService(repository, new PasswordHasher<User>());
         Assert.AreEqual(UserStatusUpdateResult.Updated, await service.UpdateUserStatusAsync(99, 42, false));
         Assert.IsFalse(repository.UpdatedUser!.IsActive);
+        Assert.AreEqual(BusinessActivityType.UserDeactivated, repository.SavedStatusActivity!.EventType);
+        Assert.AreEqual<int?>(99, repository.SavedStatusActivity.ActorUserId);
+        Assert.AreEqual<int?>(42, repository.SavedStatusActivity.TargetUserId);
     }
 
     [TestMethod]
@@ -328,6 +331,20 @@ public sealed class AuthServiceTests
             await service.UpdateUserAsync(99, 42, Edit(UserRole.Customer)));
         Assert.IsNull(repository.UpdatedUser);
         Assert.AreEqual("Test User", repository.UserToFindById!.FullName);
+    }
+
+    [TestMethod]
+    [DataRow(false, "Admin")]
+    [DataRow(true, "Technician")]
+    public async Task UpdateUserStatus_RejectsStaleActor(bool active, string role)
+    {
+        var repository = Account(UserRole.Technician);
+        repository.Actor.IsActive = active;
+        repository.Actor.Role = Enum.Parse<UserRole>(role);
+        var service = new AuthService(repository, new PasswordHasher<User>());
+        Assert.AreEqual(UserStatusUpdateResult.Forbidden,
+            await service.UpdateUserStatusAsync(99, 42, false));
+        Assert.IsNull(repository.UpdatedUser);
     }
 
     [TestMethod]
@@ -364,6 +381,7 @@ public sealed class AuthServiceTests
         public User? UserToFindById { get; set; }
 
         public User? UpdatedUser { get; private set; }
+        public BusinessActivityEvent? SavedStatusActivity { get; private set; }
 
         public User Actor { get; } = new()
         {
@@ -406,9 +424,10 @@ public sealed class AuthServiceTests
             return Task.FromResult(user);
         }
 
-        public Task UpdateAsync(User user)
+        public Task UpdateAsync(User user, BusinessActivityEvent? activity = null)
         {
             UpdatedUser = user;
+            SavedStatusActivity = activity;
 
             return Task.CompletedTask;
         }

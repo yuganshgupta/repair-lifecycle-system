@@ -421,21 +421,8 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-// Handle optimistic concurrency conflicts in both old and new complaint endpoints.
-app.Use(async (context, next) =>
-{
-    try { await next(context); }
-    catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) when (!context.Response.HasStarted)
-    {
-        context.Response.StatusCode = StatusCodes.Status409Conflict;
-        await context.Response.WriteAsJsonAsync(new { message = "The ticket changed. Refresh and try again." });
-    }
-    catch (RepairSystem.Application.Contracts.Users.AccountChangeConflictException ex) when (!context.Response.HasStarted)
-    {
-        context.Response.StatusCode = StatusCodes.Status409Conflict;
-        await context.Response.WriteAsJsonAsync(new { message = ex.Message });
-    }
-});
+// Handles known application conflicts and unexpected exceptions consistently.
+app.UseMiddleware<RepairSystem.Api.Middleware.ApiExceptionMiddleware>();
 
 app.UseAuthentication();
 

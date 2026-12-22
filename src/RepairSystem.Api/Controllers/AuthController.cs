@@ -194,6 +194,7 @@ public class AuthController : ControllerBase
         return result switch
         {
             UserStatusUpdateResult.Updated => NoContent(),
+            UserStatusUpdateResult.Forbidden => Forbid(),
             UserStatusUpdateResult.AlreadyInRequestedState => NoContent(),
 
             UserStatusUpdateResult.NotFound => NotFound(),

@@ -2,7 +2,6 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using RepairSystem.Api.Reporting;
-using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Contracts.Reporting;
 using RepairSystem.Application.Services.Reporting;
 
@@ -46,17 +45,6 @@ public sealed class ReportingController(ReportingService service, RepairReportPd
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         if (!int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) || id <= 0)
             return Unauthorized();
-        try { return await action(id); }
-        catch (WorkflowException ex)
-        {
-            return ex.Error switch
-            {
-                WorkflowError.Invalid => BadRequest(new { message = ex.Message }),
-                WorkflowError.Forbidden => StatusCode(403, new { message = ex.Message }),
-                WorkflowError.NotFound => NotFound(new { message = ex.Message }),
-                WorkflowError.Conflict => Conflict(new { message = ex.Message }),
-                _ => StatusCode(500)
-            };
-        }
+        return await action(id);
     }
 }

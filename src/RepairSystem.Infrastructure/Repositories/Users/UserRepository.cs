@@ -1,6 +1,5 @@
 ﻿using System.Data;
 using System.Text.Json;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using RepairSystem.Application.Contracts.Users;
 using RepairSystem.Application.Interfaces.Users;
@@ -56,8 +55,10 @@ public class UserRepository : IUserRepository
             .SingleOrDefaultAsync(user => user.UserId == userId);
     }
 
-    public async Task UpdateAsync(User user)
+    public async Task UpdateAsync(User user, BusinessActivityEvent? activity = null)
     {
+        if (activity is not null)
+            _context.BusinessActivityEvents.Add(activity);
         await _context.SaveChangesAsync();
     }
 
@@ -130,12 +131,7 @@ public class UserRepository : IUserRepository
             await transaction.CommitAsync();
             return result;
         }
-        catch (SqlException ex) when (ex.Number is 1205 or 2601 or 2627)
-        {
-            throw new AccountChangeConflictException(ex);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is SqlException
-            { Number: 1205 or 2601 or 2627 })
+        catch (Exception ex) when (SqlServerErrors.HasNumber(ex, 1205, 2601, 2627))
         {
             throw new AccountChangeConflictException(ex);
         }

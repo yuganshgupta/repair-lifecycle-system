@@ -15,6 +15,19 @@ public sealed class AdminUsersControllerTests
     private const string Endpoint = "/api/Auth/users";
 
     [TestMethod]
+    public async Task UpdateStatus_Returns403_WhenAdminIsNoLongerAuthorized()
+    {
+        using var factory = new RepairApiFactory();
+        using var client = CreateAuthenticatedClient(factory, "Admin");
+        factory.FakeAuthService.StatusUpdateResult = UserStatusUpdateResult.Forbidden;
+
+        var response = await client.PatchAsJsonAsync($"{Endpoint}/42/status", new { isActive = false });
+
+        Assert.AreEqual(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.AreEqual(1, factory.FakeAuthService.StatusUpdateCallCount);
+    }
+
+    [TestMethod]
     public async Task GetUsers_Returns401_WhenTokenIsMissing()
     {
         using var factory = new RepairApiFactory();

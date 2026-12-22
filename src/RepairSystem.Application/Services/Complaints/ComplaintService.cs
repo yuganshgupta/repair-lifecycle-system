@@ -3,6 +3,7 @@ using RepairSystem.Application.Interfaces.Complaints;
 using RepairSystem.Domain.Entities;
 using RepairSystem.Domain.Enums;
 using RepairSystem.Application.Interfaces.Users;
+using RepairSystem.Application.Contracts.RepairWorkflow;
 
 namespace RepairSystem.Application.Services.Complaints;
 
@@ -25,16 +26,22 @@ public sealed class ComplaintService : IComplaintService
         return await _complaintRepository.GetByCustomerIdAsync(customerId);
     }
 
-    public async Task<CustomerComplaintDto> CreateCustomerComplaintAsync(
-        int customerId,
-        CreateComplaintRequestDto request)
+    // Account status and complaint creation must agree across concurrent requests.
+    // Both repositories share the same scoped RepairDbContext.
+    public Task<CustomerComplaintDto> CreateCustomerComplaintAsync(
+        int customerId, CreateComplaintRequestDto request) =>
+        _userRepository.ExecuteAccountChangeAsync(() =>
+            CreateCustomerComplaintCoreAsync(customerId, request));
+
+    private async Task<CustomerComplaintDto> CreateCustomerComplaintCoreAsync(
+        int customerId, CreateComplaintRequestDto request)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(customerId);
         ArgumentNullException.ThrowIfNull(request);
 
-        var customer = await _userRepository.GetByIdAsync(customerId)
-    ?? throw new InvalidOperationException(
-        "The customer account was not found.");
+        var customer = await _userRepository.GetByIdAsync(customerId);
+        if (customer is null || !customer.IsActive || customer.Role != UserRole.Customer)
+            throw new WorkflowException(WorkflowError.Forbidden, "Your account cannot submit complaints.");
 
 
         var now = DateTime.UtcNow;
@@ -121,10 +128,13 @@ public sealed class ComplaintService : IComplaintService
         return await _complaintRepository.GetAssignedToTechnicianAsync(technicianId);
     }
 
-    public async Task<ComplaintAssignmentResult> AssignTechnicianAsync(
-    int complaintId,
-    int technicianId,
-    int assignedByAdminId)
+    public Task<ComplaintAssignmentResult> AssignTechnicianAsync(
+        int complaintId, int technicianId, int assignedByAdminId) =>
+        _userRepository.ExecuteAccountChangeAsync(() =>
+            AssignTechnicianCoreAsync(complaintId, technicianId, assignedByAdminId));
+
+    private async Task<ComplaintAssignmentResult> AssignTechnicianCoreAsync(
+        int complaintId, int technicianId, int assignedByAdminId)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(complaintId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(technicianId);
@@ -171,10 +181,9 @@ public sealed class ComplaintService : IComplaintService
         }
 
         // Retrieve the administrator performing the assignment.
-        var admin = await _userRepository.GetByIdAsync(
-            assignedByAdminId)
-            ?? throw new InvalidOperationException(
-                "The administrator account was not found.");
+        var admin = await _userRepository.GetByIdAsync(assignedByAdminId);
+        if (admin is null || !admin.IsActive || admin.Role != UserRole.Admin)
+            throw new WorkflowException(WorkflowError.Forbidden, "Your account cannot assign complaints.");
 
         // Retrieve the customer who owns the complaint.
         var customer = await _userRepository.GetByIdAsync(

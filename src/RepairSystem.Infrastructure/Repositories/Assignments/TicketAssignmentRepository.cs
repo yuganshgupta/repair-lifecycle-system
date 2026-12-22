@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using RepairSystem.Application.Contracts.Assignments;
 using RepairSystem.Application.Interfaces.Assignments;
@@ -50,6 +51,13 @@ public sealed class TicketAssignmentRepository(RepairDbContext context) : ITicke
         return rows.Select(x => new AssignmentTicketDto(x.ComplaintId, x.TicketNumber,
             $"{x.DeviceBrand} {x.DeviceModel} ({x.DeviceType})", x.Status.ToString(),
             x.AssignedTechnicianId, x.TechnicianName)).ToList();
+    }
+
+    public async Task ExecuteWriteAsync(Func<Task> operation, CancellationToken ct)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        await operation();
+        await transaction.CommitAsync(ct);
     }
 
     public async Task SaveAsync(ComplaintStatusHistory? history, BusinessActivityEvent activity, CancellationToken ct)

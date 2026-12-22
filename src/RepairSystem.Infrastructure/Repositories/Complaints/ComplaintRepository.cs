@@ -153,9 +153,23 @@ public sealed class ComplaintRepository : IComplaintRepository
         ArgumentNullException.ThrowIfNull(history);
         ArgumentNullException.ThrowIfNull(createActivity);
 
-        await using var transaction =
-            await _context.Database.BeginTransactionAsync();
+        // Complaint creation normally runs inside the account-change transaction.
+        // Keep standalone calls atomic too, without trying to nest transactions.
+        if (_context.Database.CurrentTransaction is not null)
+        {
+            await SaveNewComplaintAsync(complaint, history, createActivity);
+            return;
+        }
 
+        await using var transaction = await _context.Database.BeginTransactionAsync();
+        await SaveNewComplaintAsync(complaint, history, createActivity);
+        await transaction.CommitAsync();
+    }
+
+    private async Task SaveNewComplaintAsync(
+        Complaint complaint, ComplaintStatusHistory history,
+        Func<Complaint, BusinessActivityEvent> createActivity)
+    {
         history.Complaint = complaint;
 
         _context.Complaints.Add(complaint);
@@ -171,9 +185,6 @@ public sealed class ComplaintRepository : IComplaintRepository
 
         // Save the activity within the same transaction.
         await _context.SaveChangesAsync();
-
-        // Commit only after every database write succeeds.
-        await transaction.CommitAsync();
     }
 
     public async Task<IReadOnlyList<CustomerComplaintHistoryDto>> GetStatusHistoryByComplaintIdAsync(int complaintId)

@@ -220,6 +220,12 @@ public class AuthService : IAuthService
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(requestingAdminId);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(targetUserId);
 
+        // JWT validation happens before the operation. Recheck the actor under
+        // the same serializable transaction that protects the account change.
+        var actor = await _userRepository.GetByIdAsync(requestingAdminId);
+        if (actor is null || !actor.IsActive || actor.Role != UserRole.Admin)
+            return UserStatusUpdateResult.Forbidden;
+
         var targetUser = await _userRepository.GetByIdAsync(targetUserId);
 
         if (targetUser is null)
@@ -248,7 +254,13 @@ public class AuthService : IAuthService
 
         targetUser.IsActive = isActive;
 
-        await _userRepository.UpdateAsync(targetUser);
+        var eventType = isActive ? BusinessActivityType.UserActivated : BusinessActivityType.UserDeactivated;
+        var activity = BusinessActivityEvent.Create(eventType, actor.FullName, actor.Role.ToString(),
+            isActive ? "User activated" : "User deactivated",
+            $"Administrator changed account #{targetUserId} active status to {isActive}.",
+            actorUserId: requestingAdminId, targetUserId: targetUserId, targetUserName: targetUser.FullName);
+
+        await _userRepository.UpdateAsync(targetUser, activity);
 
         return UserStatusUpdateResult.Updated;
     }
