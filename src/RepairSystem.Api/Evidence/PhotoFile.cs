@@ -9,11 +9,13 @@ internal static class PhotoFile
     private const long MaxPixels = 24_000_000;
     private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
 
-    public static async Task<bool> IsDecodableAsync(byte[] bytes, string contentType, CancellationToken ct)
+    internal sealed record ImageMetadata(int Width, int Height, string Orientation);
+
+    public static async Task<ImageMetadata?> InspectAsync(byte[] bytes, string contentType, CancellationToken ct)
     {
         if (DetectContentType(bytes) != contentType || !HasEndMarker(bytes, contentType) ||
             (contentType == "image/png" && !IsStaticPng(bytes)))
-            return false;
+            return null;
 
         await DecodeSlots.WaitAsync(ct);
         try
@@ -22,12 +24,12 @@ internal static class PhotoFile
             using var input = new MemoryStream(bytes, writable: false);
             using var codec = SKCodec.Create(input);
             if (codec is null || !AllowedSize(codec.Info.Width, codec.Info.Height))
-                return false;
+                return null;
 
             var expectedFormat = contentType == "image/png"
                 ? SKEncodedImageFormat.Png : SKEncodedImageFormat.Jpeg;
             if (codec.EncodedFormat != expectedFormat)
-                return false;
+                return null;
 
             // Fix the output format to four bytes per pixel, bounded by MaxPixels.
             var info = new SKImageInfo(codec.Info.Width, codec.Info.Height,
@@ -35,17 +37,18 @@ internal static class PhotoFile
             using var bitmap = new SKBitmap(info);
             var pixels = bitmap.GetPixels();
             if (pixels == IntPtr.Zero)
-                return false;
+                return null;
 
             // Require explicit successful decoding; reject incomplete input.
             var result = codec.GetPixels(info, pixels);
             ct.ThrowIfCancellationRequested();
-            return result == SKCodecResult.Success;
+            return result == SKCodecResult.Success ? new ImageMetadata(info.Width, info.Height, codec.EncodedOrigin.ToString())
+                : null;
         }
         catch (Exception ex) when (ex is InvalidDataException or ArgumentException or
             EndOfStreamException or NotSupportedException)
         {
-            return false;
+            return null;
         }
         finally
         {

@@ -42,7 +42,12 @@ public sealed record EvidenceDto(
     int AttachmentId,
     string Purpose,
     long FileSizeBytes,
-    DateTime UploadedAt);
+    DateTime UploadedAt,
+    string? ContentType = null,
+    int? ImageWidth = null,
+    int? ImageHeight = null,
+    string? Sha256Checksum = null,
+    string? ImageOrientation = null);
 
 public sealed record RepairWorkflowDto(
     int ComplaintId,
@@ -51,7 +56,8 @@ public sealed record RepairWorkflowDto(
     decimal ConfiguredInspectionFee,
     QuoteDto? Quote,
     IReadOnlyList<EvidenceDto> Attachments,
-    decimal? ConfiguredLaborRate = null);
+    decimal? ConfiguredLaborRate = null,
+    bool ClaimedWarranty = false);
 
 public enum WorkflowError
 {

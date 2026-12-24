@@ -188,6 +188,11 @@ public class AuthService : IAuthService
 
         if (user.Role != role.Value)
         {
+            if (user.Role == UserRole.Customer || role.Value == UserRole.Customer)
+            {
+                return UserUpdateResult.RoleTransitionNotAllowed;
+            }
+
             if (user.IsActive && user.Role == UserRole.Admin &&
                 await _userRepository.CountActiveAdminsAsync() <= 1)
             {

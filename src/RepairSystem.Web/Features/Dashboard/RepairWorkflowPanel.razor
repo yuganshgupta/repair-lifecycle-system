@@ -92,6 +92,25 @@
                            rel="noopener noreferrer">
                             View photograph
                         </a>
+                        <details class="mt-2 small">
+                            <summary>File details</summary>
+                            <dl class="mb-0 mt-2">
+                                <dt>Format and size</dt>
+                                <dd>@evidence.ContentType · @evidence.FileSizeBytes.ToString("N0") bytes</dd>
+                                @if (evidence.ImageWidth is int width && evidence.ImageHeight is int height)
+                                {
+                                    <dt>Dimensions</dt>
+                                    <dd>@width × @height pixels</dd>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(evidence.ImageOrientation))
+                                {
+                                    <dt>Encoded orientation</dt>
+                                    <dd>@evidence.ImageOrientation</dd>
+                                }
+                                <dt>SHA-256</dt>
+                                <dd class="text-break">@(evidence.Sha256Checksum ?? "Unavailable for this older upload")</dd>
+                            </dl>
+                        </details>
                     </div>
                 }
 
@@ -113,7 +132,7 @@
                                 </option>
                             }
 
-                            @if (_isTechnician &&
+                            @if (_isTechnician && _view.ClaimedWarranty &&
                                  _view.Status == "InDiagnosis")
                             {
                                 <option value="1">
@@ -159,10 +178,10 @@
                     <p>
                         @(quote.IsWarrantyValid
                             ? "Covered under warranty"
-                            : "Not covered under warranty")
+                            : _view.ClaimedWarranty ? "Warranty claim rejected" : "No warranty claimed")
                     </p>
 
-                    @if (!quote.IsWarrantyValid)
+                    @if (_view.ClaimedWarranty && !string.IsNullOrWhiteSpace(quote.WarrantyRejectionReason))
                     {
                         <p>
                             <strong>Reason:</strong>
@@ -285,32 +304,41 @@
                               disabled="@(_busy || _refreshRequired)" @bind="_diagnosticFindings">
                     </textarea>
 
-                    <label class="form-label" for="warranty-assessment">
-                        Warranty assessment (required)
-                    </label>
-                    <select id="warranty-assessment"
-                            class="form-select mb-3"
-                            @bind="_warrantySelection"
-                            disabled="@(_busy || _refreshRequired)">
-                        <option value="">Select warranty assessment</option>
-                        <option value="valid">Fully covered by warranty</option>
-                        <option value="invalid">Not covered by warranty</option>
-                    </select>
+                    @if (_view.ClaimedWarranty)
+                    {
+                        <label class="form-label" for="warranty-assessment">
+                            Warranty assessment (required)
+                        </label>
+                        <select id="warranty-assessment"
+                                class="form-select mb-3"
+                                @bind="_warrantySelection"
+                                disabled="@(_busy || _refreshRequired)">
+                            <option value="">Select warranty assessment</option>
+                            <option value="valid">Fully covered by warranty</option>
+                            <option value="invalid">Not covered by warranty</option>
+                        </select>
+                    }
+                    else
+                    {
+                        <p class="text-muted">The customer did not claim warranty coverage.</p>
+                    }
 
                     @if (WarrantyAssessment == false)
                     {
-                        <label class="form-label">
-                            Warranty rejection reason
-                        </label>
+                        @if (_view.ClaimedWarranty)
+                        {
+                            <label class="form-label">
+                                Warranty rejection reason
+                            </label>
 
-                        <textarea class="form-control mb-3"
-                                  maxlength="500"
-                                  disabled="@(_busy || _refreshRequired)" @bind="_warrantyReason">
-                        </textarea>
+                            <textarea class="form-control mb-3"
+                                      maxlength="500"
+                                      disabled="@(_busy || _refreshRequired)" @bind="_warrantyReason">
+                            </textarea>
 
+                            <p class="text-muted">Upload warranty rejection evidence above.</p>
+                        }
                         <div class="alert alert-info">
-                            Upload warranty rejection evidence above.
-
                             Inspection fee if declined:
                             ₹@_view.ConfiguredInspectionFee.ToString("N2")
                         </div>
@@ -443,7 +471,7 @@
     private bool _refreshRequired;
     private int _inputVersion;
 
-    private bool? WarrantyAssessment => _warrantySelection switch
+    private bool? WarrantyAssessment => _view?.ClaimedWarranty == false ? false : _warrantySelection switch
     {
         "valid" => true,
         "invalid" => false,
@@ -551,7 +579,7 @@
         }
         else if (_isTechnician)
         {
-            _purpose = _view?.Status == "InDiagnosis" ? 1 : 2;
+            _purpose = view.ClaimedWarranty && view.Status == "InDiagnosis" ? 1 : 2;
         }
     }
 
@@ -570,7 +598,7 @@
         if (string.IsNullOrWhiteSpace(_diagnosticFindings) ||
             _items.Any(x => string.IsNullOrWhiteSpace(x.Description) || x.Quantity <= 0 || x.UnitPrice < 0) ||
             (isWarrantyValid && _items.Any(x => x.UnitPrice != 0)) ||
-            (!isWarrantyValid && string.IsNullOrWhiteSpace(_warrantyReason)))
+            (_view.ClaimedWarranty && !isWarrantyValid && string.IsNullOrWhiteSpace(_warrantyReason)))
         {
             _error = "Enter diagnostic findings, valid quotation items and the required warranty information.";
             return Task.CompletedTask;
@@ -584,7 +612,7 @@
                 IsWarrantyValid = isWarrantyValid,
 
                 WarrantyRejectionReason =
-                    isWarrantyValid ? null : _warrantyReason,
+                    _view.ClaimedWarranty && !isWarrantyValid ? _warrantyReason : null,
 
                 ExpectedInspectionFee = _view?.ConfiguredInspectionFee,
                 Items = _items
@@ -801,7 +829,8 @@
         decimal ConfiguredInspectionFee,
         QuoteView? Quote,
         List<EvidenceView> Attachments,
-        decimal? ConfiguredLaborRate = null);
+        decimal? ConfiguredLaborRate = null,
+        bool ClaimedWarranty = false);
 
     public sealed record QuoteView(
         int QuoteId,
@@ -827,5 +856,10 @@
         int AttachmentId,
         string Purpose,
         long FileSizeBytes,
-        DateTime UploadedAt);
+        DateTime UploadedAt,
+        string? ContentType = null,
+        int? ImageWidth = null,
+        int? ImageHeight = null,
+        string? Sha256Checksum = null,
+        string? ImageOrientation = null);
 }

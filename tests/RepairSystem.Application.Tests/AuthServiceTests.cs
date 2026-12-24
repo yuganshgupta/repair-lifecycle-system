@@ -274,7 +274,6 @@ public sealed class AuthServiceTests
 
     [TestMethod]
     [DataRow("Technician")]
-    [DataRow("Customer")]
     public async Task UpdateUser_RoleChangeBlockedWithOpenComplaints(string role)
     {
         var repository = Account(Enum.Parse<UserRole>(role));
@@ -358,6 +357,33 @@ public sealed class AuthServiceTests
         Assert.AreEqual("Test User", repository.SavedActorName);
         Assert.AreEqual(42, repository.SavedActorId);
         Assert.AreEqual("Updated User", repository.UpdatedUser!.FullName);
+    }
+
+    [TestMethod]
+    [DataRow(UserRole.Customer, UserRole.Admin)]
+    [DataRow(UserRole.Customer, UserRole.Technician)]
+    [DataRow(UserRole.Technician, UserRole.Customer)]
+    [DataRow(UserRole.Admin, UserRole.Customer)]
+    public async Task UpdateUser_CustomerBoundaryCannotBeCrossed(UserRole from, UserRole to)
+    {
+        var repository = Account(from);
+        var service = new AuthService(repository, new PasswordHasher<User>());
+
+        Assert.AreEqual(UserUpdateResult.RoleTransitionNotAllowed,
+            await service.UpdateUserAsync(99, 42, Edit(to)));
+        Assert.AreEqual(from, repository.UserToFindById!.Role);
+        Assert.IsNull(repository.UpdatedUser);
+    }
+
+    [TestMethod]
+    public async Task UpdateUser_TechnicianWithoutOpenComplaintsCanBecomeAdmin()
+    {
+        var repository = Account(UserRole.Technician);
+        var service = new AuthService(repository, new PasswordHasher<User>());
+
+        Assert.AreEqual(UserUpdateResult.Updated,
+            await service.UpdateUserAsync(99, 42, Edit(UserRole.Admin)));
+        Assert.AreEqual(UserRole.Admin, repository.UpdatedUser!.Role);
     }
 
     private static FakeUserRepository Account(UserRole role) => new()

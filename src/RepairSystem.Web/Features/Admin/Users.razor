@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 
 @using System.Net
+@using System.Security.Claims
 @using System.Net.Http.Headers
 @using System.Net.Http.Json
 @using System.Text.Json
@@ -175,12 +176,16 @@
                                 <MudButton Variant="Variant.Outlined"
                                            Color="Color.Error"
                                            Size="Size.Small"
-                                           title="Deactivate user"
+                                           title="@(user.UserId == _currentAdminId ? "You cannot deactivate your own account." : "Deactivate user")"
                                            aria-label="@($"Deactivate {user.FullName}")"
-                                           Disabled="@_isSubmitting"
+                                           Disabled="@(_isSubmitting || user.UserId == _currentAdminId)"
                                            OnClick="@(() => RequestStatusConfirmation(user, false))">
                                     Deactivate
                                 </MudButton>
+                                @if (user.UserId == _currentAdminId)
+                                {
+                                    <span class="small text-muted align-self-center">You can’t deactivate your own account.</span>
+                                }
                             }
                             else
                             {
@@ -231,6 +236,7 @@
     private bool _userOperationSucceeded;
 
     private bool _isSubmitting;
+    private int _currentAdminId;
     private IReadOnlyList<AdminUserApiDto> _users =
         Array.Empty<AdminUserApiDto>();
     private bool _isLoadingUsers = true;
@@ -416,6 +422,9 @@
         AdminUserApiDto user,
         bool activate)
     {
+        if (!activate && user.UserId == _currentAdminId)
+            return;
+
         _isStatusChangeMode = true;
 
         _statusTargetUserId = user.UserId;
@@ -662,15 +671,15 @@
 
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
-                ShowError(
-                    "Another account already uses this email address.");
+                ShowError(await ReadApiErrorAsync(response,
+                    "The requested profile change conflicts with the current account state."));
                 return;
             }
 
             if (response.StatusCode == HttpStatusCode.BadRequest)
             {
-                ShowError(
-                    "The API rejected the supplied user details.");
+                ShowError(await ReadApiErrorAsync(response,
+                    "The API rejected the supplied user details."));
                 return;
             }
 
@@ -789,29 +798,7 @@
 
             if (response.StatusCode == HttpStatusCode.Conflict)
             {
-                var responseBody =
-                    await response.Content.ReadAsStringAsync();
-
-                try
-                {
-                    using var document = JsonDocument.Parse(responseBody);
-
-                    if (document.RootElement.TryGetProperty(
-                            "message", out var messageElement))
-                    {
-                        ShowError(
-                            messageElement.GetString() ??
-                            "This account status change is not allowed.");
-                        return;
-                    }
-                }
-                catch (JsonException)
-                {
-                    // Use the fallback message below.
-                }
-
-                ShowError(
-                    "This account status change is not allowed.");
+                ShowError(await ReadApiErrorAsync(response, "This account status change is not allowed."));
                 return;
             }
 
@@ -851,6 +838,24 @@
         }
     }
 
+    private static async Task<string> ReadApiErrorAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("message", out var message) &&
+                message.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(message.GetString()))
+                return message.GetString()!;
+        }
+        catch (JsonException)
+        {
+            // Unexpected response body. Use the operation-specific message.
+        }
+
+        return fallback;
+    }
+
     private void ShowError(string message)
     {
         Snackbar.Add(message, Severity.Error);
@@ -858,6 +863,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        int.TryParse(state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value, out _currentAdminId);
         await LoadUsersAsync();
     }
 

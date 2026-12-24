@@ -32,7 +32,7 @@ using var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(8));
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cancellation.Cancel(); };
 return await new ConsistencyLab(cancellation.Token).RunAsync();
 
-internal sealed class ConsistencyLab(CancellationToken ct)
+internal sealed partial class ConsistencyLab(CancellationToken ct)
 {
     private readonly string _database = "RepairConsistencyLab_" + Guid.NewGuid().ToString("N");
     private int _passed;
@@ -86,6 +86,8 @@ internal sealed class ConsistencyLab(CancellationToken ct)
             await RunCase("Existing quotation preserves its price snapshot", RateSnapshotAsync);
             await RunCase("Two administrators resolve the same dispute", DisputeRaceAsync);
             await RunCase("Two administrators deactivate one another", LastAdminRaceAsync);
+            await RunCase("Read lock blocks an update", () => VerifyBlockingAsync(holdReadLock: true));
+            await RunCase("Write lock blocks an update", () => VerifyBlockingAsync(holdReadLock: false));
         }
         catch (Exception ex)
         {
@@ -110,7 +112,7 @@ internal sealed class ConsistencyLab(CancellationToken ct)
                 }
             }
         }
-        Console.WriteLine($"{_passed}/17 consistency scenarios passed.");
+        Console.WriteLine($"{_passed}/19 consistency scenarios passed.");
         return failed ? 1 : 0;
     }
 

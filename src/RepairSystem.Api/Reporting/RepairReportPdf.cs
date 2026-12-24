@@ -37,8 +37,10 @@ public sealed class RepairReportPdf
             layout.Line($"Quotation #{quote.QuoteId} | Technician: {report.QuotedBy ?? "Unknown"}");
             layout.Line($"Submitted: {Stamp(report.QuoteCreatedAt)}");
             layout.Line($"Diagnostic findings: {quote.DiagnosticFindings}");
-            layout.Line($"Warranty assessment: {(quote.IsWarrantyValid ? "Covered" : "Not covered")}");
-            if (!string.IsNullOrWhiteSpace(quote.WarrantyRejectionReason))
+            var warrantyAssessment = quote.IsWarrantyValid ? "Covered"
+                : h.ClaimedWarranty ? "Claim rejected" : "No warranty claimed";
+            layout.Line($"Warranty assessment: {warrantyAssessment}");
+            if (h.ClaimedWarranty && !string.IsNullOrWhiteSpace(quote.WarrantyRejectionReason))
                 layout.Line($"Warranty rejection reason: {quote.WarrantyRejectionReason}");
             layout.Line("Itemized repair charges (INR)");
             foreach (var item in quote.Items)

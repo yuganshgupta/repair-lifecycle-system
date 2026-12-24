@@ -1,4 +1,5 @@
-﻿
+using System.Security.Cryptography;
+
 using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Interfaces.RepairWorkflow;
 using RepairSystem.Domain.Entities;
@@ -40,7 +41,7 @@ public sealed class RepairWorkflowService
             complaint.Status.ToString(),
             inspectionFee,
             quote is null ? null : MapQuote(quote),
-            attachments.Select(MapEvidence).ToList(), configuredLaborRate);
+            attachments.Select(MapEvidence).ToList(), configuredLaborRate, complaint.ClaimedWarranty);
     }
 
     public async Task<QuoteDto> SubmitQuoteAsync(
@@ -71,12 +72,20 @@ public sealed class RepairWorkflowService
                 "This complaint already has a quotation.");
         }
 
-        if (request.IsWarrantyValid is not bool isWarrantyValid)
+        if (complaint.ClaimedWarranty && request.IsWarrantyValid is null)
         {
-            throw new WorkflowException(
-                WorkflowError.Invalid,
+            throw new WorkflowException(WorkflowError.Invalid,
                 "An explicit warranty assessment is required.");
         }
+
+        if (!complaint.ClaimedWarranty &&
+            (request.IsWarrantyValid == true || !string.IsNullOrWhiteSpace(request.WarrantyRejectionReason)))
+        {
+            throw new WorkflowException(WorkflowError.Invalid,
+                "This complaint has no warranty claim to approve or reject.");
+        }
+
+        var isWarrantyValid = request.IsWarrantyValid == true;
 
         if (request.Items is null ||
             request.Items.Count is < 1 or > 100 ||
@@ -97,7 +106,7 @@ public sealed class RepairWorkflowService
                 "Labour rates have changed or do not match the standard rate. Refresh repair details and update labour prices.");
         }
 
-        if (!isWarrantyValid)
+        if (complaint.ClaimedWarranty && !isWarrantyValid)
         {
             var attachments = await _repository
                 .GetAttachmentsAsync(complaintId, ct);
@@ -116,12 +125,17 @@ public sealed class RepairWorkflowService
                     "Upload warranty rejection evidence before submitting.");
             }
 
-            if (configuredInspectionFee <= 0m)
+            if (string.IsNullOrWhiteSpace(request.WarrantyRejectionReason))
             {
-                throw new WorkflowException(
-                    WorkflowError.Conflict,
-                    "An inspection fee must be configured first.");
+                throw new WorkflowException(WorkflowError.Invalid,
+                    "Enter a reason for rejecting the warranty claim.");
             }
+        }
+
+        if (!isWarrantyValid && configuredInspectionFee <= 0m)
+        {
+            throw new WorkflowException(WorkflowError.Conflict,
+                "An inspection fee must be configured first.");
         }
 
         var quote = Quote.Create(
@@ -137,7 +151,8 @@ public sealed class RepairWorkflowService
                 (QuoteItemType)x.ItemType,
                 x.Description,
                 x.Quantity,
-                x.UnitPrice)));
+                x.UnitPrice)),
+            claimedWarranty: complaint.ClaimedWarranty);
 
         var history = ChangeStatus(
             complaint,
@@ -247,7 +262,7 @@ public sealed class RepairWorkflowService
         CancellationToken ct)
     {
         var (actor, complaint) = await GetContextAsync(
-            complaintId, userId, ct);
+            complaintId, userId, ct, trackComplaint: false);
 
         if (!Enum.IsDefined((AttachmentPurpose)purpose))
         {
@@ -272,6 +287,22 @@ public sealed class RepairWorkflowService
 
         var attachmentPurpose = (AttachmentPurpose)purpose;
 
+        RequireAttachmentPurpose(actor, complaint, attachmentPurpose);
+
+        return new Attachment
+        {
+            ComplaintId = complaintId,
+            UploadedByUserId = userId,
+            Purpose = attachmentPurpose,
+            FilePath = fileKey,
+            FileSizeBytes = size,
+            ContentType = contentType,
+            UploadedAt = DateTime.UtcNow
+        };
+    }
+
+    private static void RequireAttachmentPurpose(User actor, Complaint complaint, AttachmentPurpose attachmentPurpose)
+    {
         var allowed = attachmentPurpose switch
         {
             AttachmentPurpose.CustomerIssueProof =>
@@ -282,7 +313,7 @@ public sealed class RepairWorkflowService
                     ComplaintStatus.InDiagnosis,
 
             AttachmentPurpose.WarrantyRejectionProof =>
-                actor.Role == UserRole.Technician &&
+                actor.Role == UserRole.Technician && complaint.ClaimedWarranty &&
                 complaint.Status == ComplaintStatus.InDiagnosis,
 
             AttachmentPurpose.RepairProgressProof =>
@@ -302,17 +333,6 @@ public sealed class RepairWorkflowService
                 WorkflowError.Conflict,
                 "This attachment type is not allowed at the current stage.");
         }
-
-        return new Attachment
-        {
-            ComplaintId = complaintId,
-            UploadedByUserId = userId,
-            Purpose = attachmentPurpose,
-            FilePath = fileKey,
-            FileSizeBytes = size,
-            ContentType = contentType,
-            UploadedAt = DateTime.UtcNow
-        };
     }
 
     public async Task<EvidenceDto> SaveAttachmentAsync(
@@ -327,7 +347,17 @@ public sealed class RepairWorkflowService
                 "Image data does not match the declared file size.");
         }
 
-        await _repository.AddAttachmentAsync(attachment, ct);
+        attachment.Sha256Checksum = SHA256.HashData(attachment.ImageData);
+
+        // Decoding takes place outside the transaction. Recheck current access
+        // and stage immediately before writing to cover reassignment during upload.
+        await _repository.ExecuteAttachmentWriteAsync(async () =>
+        {
+            var (actor, complaint) = await GetContextAsync(attachment.ComplaintId,
+                attachment.UploadedByUserId, ct, trackComplaint: false);
+            RequireAttachmentPurpose(actor, complaint, attachment.Purpose);
+            await _repository.AddAttachmentAsync(attachment, ct);
+        }, ct);
 
         return MapEvidence(attachment);
     }
@@ -340,17 +370,26 @@ public sealed class RepairWorkflowService
     {
         await GetContextAsync(complaintId, userId, ct);
 
-        return await _repository.GetAttachmentAsync(complaintId, attachmentId, ct)
+        var attachment = await _repository.GetAttachmentAsync(complaintId, attachmentId, ct)
             ?? throw new WorkflowException(
                 WorkflowError.NotFound,
                 "Attachment not found.");
+
+        if (attachment.Sha256Checksum is { } checksum &&
+            (attachment.ImageData is not { } bytes || !checksum.AsSpan().SequenceEqual(SHA256.HashData(bytes))))
+        {
+            throw new InvalidDataException($"Stored photograph {attachmentId} failed its integrity check.");
+        }
+
+        return attachment;
     }
 
     private async Task<(User Actor, Complaint Complaint)>
         GetContextAsync(
             int complaintId,
             int userId,
-            CancellationToken ct)
+            CancellationToken ct,
+            bool trackComplaint = true)
     {
         var actor = await _repository.GetUserAsync(userId, ct);
 
@@ -362,7 +401,7 @@ public sealed class RepairWorkflowService
         }
 
         var complaint = await _repository.GetComplaintAsync(
-            complaintId, ct);
+            complaintId, ct, trackComplaint);
 
         if (complaint is null)
         {
@@ -454,7 +493,12 @@ public sealed class RepairWorkflowService
             x.AttachmentId,
             x.Purpose.ToString(),
             x.FileSizeBytes,
-            x.UploadedAt);
+            x.UploadedAt,
+            x.ContentType,
+            x.ImageWidth,
+            x.ImageHeight,
+            x.Sha256Checksum is null ? null : Convert.ToHexString(x.Sha256Checksum),
+            x.ImageOrientation);
     }
 
     private static QuoteDto MapQuote(Quote quote)

@@ -182,6 +182,53 @@ public sealed class RepairWorkflowServiceTests
         Assert.AreEqual(0, repo.SaveCount);
     }
 
+    [TestMethod]
+    public async Task Quote_NoWarrantyClaimNeedsNoAssessmentOrProof()
+    {
+        var repo = new FakeRepository();
+        repo.Ticket.ClaimedWarranty = false;
+        var request = new SubmitQuoteRequest("Damaged connector", null, null,
+            new List<QuoteLineRequest> { new(0, "Connector", 1, 500m) });
+
+        var quote = await new RepairWorkflowService(repo).SubmitQuoteAsync(101, 20, request, 300m, Ct);
+
+        Assert.IsFalse(quote.IsWarrantyValid);
+        Assert.IsNull(quote.WarrantyRejectionReason);
+        Assert.AreEqual(300m, quote.InspectionFee);
+        Assert.AreEqual(ComplaintStatus.QuotePending, repo.Ticket.Status);
+    }
+
+    [TestMethod]
+    public async Task Quote_NoWarrantyClaimCannotBeApprovedOrRejected()
+    {
+        var repo = new FakeRepository();
+        repo.Ticket.ClaimedWarranty = false;
+        var service = new RepairWorkflowService(repo);
+        var request = new SubmitQuoteRequest("Damaged connector", true, null,
+            new List<QuoteLineRequest> { new(0, "Connector", 1, 0m) });
+
+        foreach (var invalid in new[] { request, request with
+            { IsWarrantyValid = false, WarrantyRejectionReason = "No receipt" } })
+        {
+            var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+                service.SubmitQuoteAsync(101, 20, invalid, 300m, Ct));
+            Assert.AreEqual(WorkflowError.Invalid, error.Error);
+        }
+
+        Assert.AreEqual(0, repo.SaveCount);
+    }
+
+    [TestMethod]
+    public async Task Upload_NoWarrantyClaimCannotHaveRejectionProof()
+    {
+        var repo = new FakeRepository();
+        repo.Ticket.ClaimedWarranty = false;
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repo).PrepareAttachmentAsync(101, 20,
+                (int)AttachmentPurpose.WarrantyRejectionProof, "proof.png", "image/png", 100, Ct));
+        Assert.AreEqual(WorkflowError.Conflict, error.Error);
+    }
+
     private static Task<QuoteDto> Submit(FakeRepository repo, int actorId) =>
         new RepairWorkflowService(repo).SubmitQuoteAsync(101, actorId,
             new SubmitQuoteRequest("Damaged connector", false, "Physical damage",
@@ -192,7 +239,7 @@ public sealed class RepairWorkflowServiceTests
         public Complaint Ticket { get; } = new()
         {
             ComplaintId = 101, CustomerId = 7, AssignedTechnicianId = 20,
-            Status = ComplaintStatus.InDiagnosis, TicketNumber = "TKT-101"
+            Status = ComplaintStatus.InDiagnosis, TicketNumber = "TKT-101", ClaimedWarranty = true
         };
         public List<Attachment> Attachments { get; } = new();
         public Quote? SavedQuote { get; private set; }
@@ -214,13 +261,15 @@ public sealed class RepairWorkflowServiceTests
         public Task<User?> GetUserAsync(int userId, CancellationToken ct) =>
             Task.FromResult<User?>(new User { UserId = userId, Role = UserRole.Technician,
                 IsActive = true, FullName = $"Technician {userId}" });
-        public Task<Complaint?> GetComplaintAsync(int complaintId, CancellationToken ct) =>
+        public Task<Complaint?> GetComplaintAsync(int complaintId, CancellationToken ct, bool track = true) =>
             Task.FromResult<Complaint?>(complaintId == Ticket.ComplaintId ? Ticket : null);
         public Task<Quote?> GetQuoteAsync(int complaintId, CancellationToken ct) => Task.FromResult(SavedQuote);
         public Task<IReadOnlyList<Attachment>> GetAttachmentsAsync(int complaintId, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<Attachment>>(Attachments);
         public Task<Attachment?> GetAttachmentAsync(int complaintId, int attachmentId, CancellationToken ct) =>
             throw new NotSupportedException();
+        public Task ExecuteAttachmentWriteAsync(Func<Task> operation, CancellationToken ct) => operation();
+
         public Task AddAttachmentAsync(Attachment attachment, CancellationToken ct) => throw new NotSupportedException();
         public Task SaveQuoteChangeAsync(Quote quote, bool isNew, ComplaintStatusHistory history,
             BusinessActivityEvent activity, CancellationToken ct)

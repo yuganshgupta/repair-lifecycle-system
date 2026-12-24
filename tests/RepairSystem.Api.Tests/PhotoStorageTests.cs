@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -37,6 +38,10 @@ public sealed class PhotoStorageTests
         CollectionAssert.AreEqual(bytes, attachment.ImageData!);
         Assert.AreEqual((long)bytes.Length, attachment.FileSizeBytes);
         Assert.AreEqual("image/png", attachment.ContentType);
+        Assert.AreEqual((int?)2, attachment.ImageWidth);
+        Assert.AreEqual((int?)2, attachment.ImageHeight);
+        Assert.AreEqual("TopLeft", attachment.ImageOrientation);
+        CollectionAssert.AreEqual(SHA256.HashData(bytes), attachment.Sha256Checksum!);
         Assert.AreEqual(10, attachment.ComplaintId);
         Assert.AreEqual(7, attachment.UploadedByUserId);
         Assert.IsFalse(Directory.Exists(root));
@@ -152,6 +157,50 @@ public sealed class PhotoStorageTests
     }
 
     [TestMethod]
+    public async Task Save_RechecksOwnershipAfterPreparingUpload()
+    {
+        var repository = new EvidenceRepository();
+        var service = new RepairWorkflowService(repository);
+        var bytes = Png();
+        var attachment = await service.PrepareAttachmentAsync(
+            10, 7, (int)AttachmentPurpose.CustomerIssueProof, "proof.png", "image/png", bytes.Length, default);
+        attachment.ImageData = bytes;
+        repository.Complaint.CustomerId = 8;
+
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            service.SaveAttachmentAsync(attachment, default));
+
+        Assert.AreEqual(WorkflowError.NotFound, error.Error);
+        Assert.IsNull(repository.Saved);
+    }
+
+    [TestMethod]
+    public async Task Workflow_RejectsUnrelatedCustomerBeforeListingMetadata()
+    {
+        var repository = new EvidenceRepository();
+        repository.Complaint.CustomerId = 8;
+
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repository).GetAsync(10, 7, 300m, default));
+
+        Assert.AreEqual(WorkflowError.NotFound, error.Error);
+        Assert.AreEqual(0, repository.ListReads);
+    }
+
+    [TestMethod]
+    public async Task Download_RejectsModifiedBytesEvenWhenLengthMatches()
+    {
+        var bytes = Png();
+        var repository = new EvidenceRepository { Saved = NewAttachment(bytes) };
+        repository.Saved.Sha256Checksum = SHA256.HashData(bytes);
+        bytes[20] ^= 1;
+        var controller = CreateController(repository, Path.GetTempPath());
+
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
+            controller.DownloadAttachment(10, 50, default));
+    }
+
+    [TestMethod]
     public async Task Download_RejectsUnrelatedCustomerBeforeReadingBytes()
     {
         var repository = new EvidenceRepository { Saved = NewAttachment(Png()) };
@@ -254,7 +303,7 @@ public sealed class PhotoStorageTests
         public int ListReads { get; private set; }
         public Task<User?> GetUserAsync(int userId, CancellationToken ct) =>
             Task.FromResult<User?>(new User { UserId = userId, IsActive = true, Role = UserRole.Customer });
-        public Task<Complaint?> GetComplaintAsync(int complaintId, CancellationToken ct) =>
+        public Task<Complaint?> GetComplaintAsync(int complaintId, CancellationToken ct, bool track = true) =>
             Task.FromResult<Complaint?>(complaintId == Complaint.ComplaintId ? Complaint : null);
         public Task<Quote?> GetQuoteAsync(int complaintId, CancellationToken ct) => Task.FromResult<Quote?>(null);
         public Task<IReadOnlyList<Attachment>> GetAttachmentsAsync(int complaintId, CancellationToken ct)
@@ -270,6 +319,8 @@ public sealed class PhotoStorageTests
         }
         public Task SaveQuoteChangeAsync(Quote quote, bool isNew, ComplaintStatusHistory history,
             BusinessActivityEvent activity, CancellationToken ct) => throw new NotSupportedException();
+        public Task ExecuteAttachmentWriteAsync(Func<Task> operation, CancellationToken ct) => operation();
+
         public Task AddAttachmentAsync(Attachment attachment, CancellationToken ct)
         {
             attachment.AttachmentId = 50;

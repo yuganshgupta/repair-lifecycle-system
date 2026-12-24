@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
 using RepairSystem.Infrastructure.Data;
 
 namespace RepairSystem.Api.Evidence;
@@ -39,22 +40,31 @@ internal static class LegacyPhotoImporter
                     Path.GetExtension(key) != (item.ContentType == "image/png" ? ".png" : ".jpg"))
                     throw new InvalidDataException("File signature or length differs from recorded metadata.");
 
-                if (!await PhotoFile.IsDecodableAsync(bytes, item.ContentType, CancellationToken.None))
+                var metadata = await PhotoFile.InspectAsync(bytes, item.ContentType, CancellationToken.None);
+                if (metadata is null)
                     throw new InvalidDataException("Legacy photograph failed image decoding or dimensions validation. Original retained.");
+
+                var checksum = SHA256.HashData(bytes);
 
                 // Update only the intended row, and never overwrite a previously imported BLOB.
                 var rows = await db.Attachments.Where(x => x.AttachmentId == item.AttachmentId &&
                     x.ImageData == null && x.FilePath == key && x.FileSizeBytes == item.FileSizeBytes &&
                     x.ContentType == item.ContentType)
-                    .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.ImageData, bytes));
+                    .ExecuteUpdateAsync(setters => setters
+                        .SetProperty(x => x.ImageData, bytes)
+                        .SetProperty(x => x.ImageWidth, metadata.Width)
+                        .SetProperty(x => x.ImageHeight, metadata.Height)
+                        .SetProperty(x => x.ImageOrientation, metadata.Orientation)
+                        .SetProperty(x => x.Sha256Checksum, checksum));
 
                 if (rows != 1)
                     throw new InvalidDataException("Attachment changed during import. Re-run after checking the database.");
 
                 var stored = await db.Attachments.AsNoTracking()
                     .Where(x => x.AttachmentId == item.AttachmentId)
-                    .Select(x => x.ImageData).SingleAsync();
-                if (stored is null || !stored.AsSpan().SequenceEqual(bytes))
+                    .Select(x => new { x.ImageData, x.Sha256Checksum }).SingleAsync();
+                if (stored.ImageData is null || !stored.ImageData.AsSpan().SequenceEqual(bytes) ||
+                    !checksum.AsSpan().SequenceEqual(stored.Sha256Checksum))
                     throw new InvalidDataException("Stored bytes could not be verified.");
 
                 imported++;

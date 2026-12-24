@@ -433,6 +433,11 @@ public class RepairDbContext : DbContext
             entity.Property(x => x.ImageData)
                 .HasColumnType("varbinary(max)");
 
+            entity.Property(x => x.ImageOrientation).HasMaxLength(16);
+
+            entity.Property(x => x.Sha256Checksum)
+                .HasColumnType("binary(32)");
+
             entity.Property(x => x.FilePath)
                 .HasMaxLength(500)
                 .IsRequired();

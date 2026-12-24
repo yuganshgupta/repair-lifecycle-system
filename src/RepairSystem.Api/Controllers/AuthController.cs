@@ -154,6 +154,11 @@ public class AuthController : ControllerBase
                 message = "The last active Admin account cannot be demoted."
             }),
 
+            UserUpdateResult.RoleTransitionNotAllowed => Conflict(new
+            {
+                message = "An existing account cannot change to or from the Customer role."
+            }),
+
             UserUpdateResult.HasOpenComplaints => Conflict(new
             {
                 message = "Resolve or reassign open complaints before changing this user's role."

@@ -1,4 +1,5 @@
 ﻿
+using System.Data;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using RepairSystem.Application.Contracts.RepairWorkflow;
@@ -28,11 +29,10 @@ public sealed class RepairWorkflowRepository
     }
 
     public Task<Complaint?> GetComplaintAsync(
-        int complaintId, CancellationToken ct)
+        int complaintId, CancellationToken ct, bool track = true)
     {
-        return _context.Complaints
-            .SingleOrDefaultAsync(
-                x => x.ComplaintId == complaintId, ct);
+        var complaints = track ? _context.Complaints.AsTracking() : _context.Complaints.AsNoTracking();
+        return complaints.SingleOrDefaultAsync(x => x.ComplaintId == complaintId, ct);
     }
 
     public Task<Quote?> GetQuoteAsync(
@@ -59,7 +59,10 @@ public sealed class RepairWorkflowRepository
                 ComplaintId = x.ComplaintId,
                 UploadedByUserId = x.UploadedByUserId,
                 Purpose = x.Purpose,
-                FilePath = x.FilePath,
+                ImageWidth = x.ImageWidth,
+                ImageHeight = x.ImageHeight,
+                ImageOrientation = x.ImageOrientation,
+                Sha256Checksum = x.Sha256Checksum,
                 FileSizeBytes = x.FileSizeBytes,
                 ContentType = x.ContentType,
                 UploadedAt = x.UploadedAt
@@ -107,6 +110,22 @@ public sealed class RepairWorkflowRepository
             throw new WorkflowException(
                 WorkflowError.Conflict,
                 "A quotation already exists for this complaint.");
+        }
+    }
+
+    public async Task ExecuteAttachmentWriteAsync(Func<Task> operation, CancellationToken ct)
+    {
+        try
+        {
+            await using var transaction = await _context.Database
+                .BeginTransactionAsync(IsolationLevel.Serializable, ct);
+            await operation();
+            await transaction.CommitAsync(ct);
+        }
+        catch (Exception ex) when (SqlServerErrors.HasNumber(ex, 1205))
+        {
+            throw new WorkflowException(WorkflowError.Conflict,
+                "Complaint or account details changed during upload. Refresh the complaint and try again.");
         }
     }
 

@@ -8,5 +8,6 @@ public enum UserUpdateResult
     InvalidRole,
     CannotDemoteLastActiveAdmin,
     HasOpenComplaints,
-    Forbidden
+    Forbidden,
+    RoleTransitionNotAllowed
 }

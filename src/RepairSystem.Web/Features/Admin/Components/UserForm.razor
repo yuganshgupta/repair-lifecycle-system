@@ -58,19 +58,18 @@
                        For="@(() => Model.Role)"
                        Variant="Variant.Outlined"
                        Margin="Margin.Dense"
-                       FullWidth="true">
+                       FullWidth="true"
+                       Disabled="@(!IsCreate && OriginalModel?.Role == "Customer")">
 
-                <MudSelectItem T="string" Value="@("Customer")">
-                    Customer
-                </MudSelectItem>
-
-                <MudSelectItem T="string" Value="@("Technician")">
-                    Technician
-                </MudSelectItem>
-
-                <MudSelectItem T="string" Value="@("Admin")">
-                    Admin
-                </MudSelectItem>
+                @if (IsCreate || OriginalModel?.Role == "Customer")
+                {
+                    <MudSelectItem T="string" Value="@("Customer")">Customer</MudSelectItem>
+                }
+                @if (IsCreate || OriginalModel?.Role != "Customer")
+                {
+                    <MudSelectItem T="string" Value="@("Technician")">Technician</MudSelectItem>
+                    <MudSelectItem T="string" Value="@("Admin")">Admin</MudSelectItem>
+                }
 
             </MudSelect>
         </MudItem>

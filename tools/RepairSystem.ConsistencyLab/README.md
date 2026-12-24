@@ -76,4 +76,15 @@ Suggested manual checks:
 - Check that a valid activation or deactivation produces a single business activity entry; blocked operations should not add one.
 - Verify customer and technician screens can still display the message from a rejected operation.
 
-Scope: this is not an exhaustive proof of all possible concurrent requests. In particular, image validation can occur between authorization and persistence; a future review could tighten that boundary without holding database locks during image decoding. EF test doubles check business logic but do not reproduce SQL Server locking. EnsureCreated tests the latest model, not upgrading an older database through migrations. Benchmark transaction overhead separately if needed. The application remains a training project; there is no deployment or load-test requirement.
+Scope: this is not an exhaustive proof of all possible concurrent requests. Batch H rechecks attachment authorization in a short transaction after image decoding. EF test doubles check business logic but do not reproduce SQL Server locking. EnsureCreated tests the latest model, not upgrading an older database through migrations. Benchmark transaction overhead separately if needed. The application remains a training project; there is no deployment or load-test requirement.
+
+## Batch H: observing SQL Server blocking
+
+The lab now runs 19 scenarios. The last two use separate connections to its isolated database.
+One holds a read lock by using Repeatable Read. The other updates the same complaint and holds the write lock open.
+In both cases the second connection attempts an update, expects SQL Server error 1222 after a one-second lock timeout,
+and retries successfully after the first transaction rolls back.
+
+The lab prints lock resource, mode and status from sys.dm_tran_locks when permissions allow.
+Lock granularity can vary by query plan and SQL Server configuration. A lock timeout indicates waiting;
+a deadlock (error 1205) indicates a circular dependency for which SQL Server selected a victim.

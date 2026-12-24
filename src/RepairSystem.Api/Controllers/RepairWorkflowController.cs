@@ -3,6 +3,7 @@ using System.Security.Claims;
 using RepairSystem.Api.Evidence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Services.RepairWorkflow;
 using RepairSystem.Application.Services.ServiceManagement;
@@ -82,7 +83,7 @@ public sealed class RepairWorkflowController : ControllerBase
         MultipartBodyLengthLimit = MaxFileBytes)]
     public Task<IActionResult> UploadAttachment(
         int complaintId,
-        [FromQuery] int purpose,
+        [FromQuery, BindRequired] int purpose,
         [FromForm] IFormFile file,
         CancellationToken ct)
     {
@@ -141,7 +142,8 @@ public sealed class RepairWorkflowController : ControllerBase
                 return BadRequest(new { message = "Invalid file size." });
             }
 
-            if (!await PhotoFile.IsDecodableAsync(bytes, contentType, ct))
+            var metadata = await PhotoFile.InspectAsync(bytes, contentType, ct);
+            if (metadata is null)
             {
                 return BadRequest(new
                 {
@@ -150,6 +152,9 @@ public sealed class RepairWorkflowController : ControllerBase
             }
 
             attachment.ImageData = bytes;
+            attachment.ImageWidth = metadata.Width;
+            attachment.ImageHeight = metadata.Height;
+            attachment.ImageOrientation = metadata.Orientation;
             var result = await _service.SaveAttachmentAsync(attachment, ct);
             return StatusCode(201, result);
         });

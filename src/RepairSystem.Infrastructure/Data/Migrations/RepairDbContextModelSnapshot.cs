@@ -49,8 +49,21 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.Property<byte[]>("ImageData")
                         .HasColumnType("varbinary(max)");
 
+                    b.Property<int?>("ImageHeight")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ImageOrientation")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<int?>("ImageWidth")
+                        .HasColumnType("int");
+
                     b.Property<int>("Purpose")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("Sha256Checksum")
+                        .HasColumnType("binary(32)");
 
                     b.Property<DateTime>("UploadedAt")
                         .HasColumnType("datetime2");

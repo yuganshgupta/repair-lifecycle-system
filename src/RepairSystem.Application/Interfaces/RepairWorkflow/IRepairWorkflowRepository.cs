@@ -9,7 +9,7 @@ public interface IRepairWorkflowRepository
         int userId, CancellationToken ct);
 
     Task<Complaint?> GetComplaintAsync(
-        int complaintId, CancellationToken ct);
+        int complaintId, CancellationToken ct, bool track = true);
 
     Task<Quote?> GetQuoteAsync(
         int complaintId, CancellationToken ct);
@@ -27,6 +27,8 @@ public interface IRepairWorkflowRepository
         ComplaintStatusHistory history,
         BusinessActivityEvent activity,
         CancellationToken ct);
+
+    Task ExecuteAttachmentWriteAsync(Func<Task> operation, CancellationToken ct);
 
     Task AddAttachmentAsync(
         Attachment attachment, CancellationToken ct);

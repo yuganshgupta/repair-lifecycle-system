@@ -61,7 +61,8 @@ public class Quote
             QuoteItemType ItemType,
             string Description,
             int Quantity,
-            decimal UnitPrice)> items)
+            decimal UnitPrice)> items,
+        bool claimedWarranty = true)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(
             complaintId);
@@ -95,6 +96,13 @@ public class Quote
                 nameof(warrantyRejectionReason));
         }
 
+        if (!claimedWarranty && (isWarrantyValid || warrantyReason is not null))
+        {
+            throw new ArgumentException(
+                "A quotation without a warranty claim cannot approve or reject a warranty.",
+                nameof(warrantyRejectionReason));
+        }
+
         if (isWarrantyValid)
         {
             if (warrantyReason is not null)
@@ -113,7 +121,7 @@ public class Quote
         }
         else
         {
-            if (warrantyReason is null)
+            if (claimedWarranty && warrantyReason is null)
             {
                 throw new ArgumentException(
                     "A warranty rejection reason is mandatory.",
