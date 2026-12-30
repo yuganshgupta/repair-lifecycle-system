@@ -273,6 +273,11 @@ builder.Services.AddScoped<
     RepairWorkflowRepository>();
 
 builder.Services.AddScoped<RepairWorkflowService>();
+builder.Services.AddScoped<RepairSystem.Application.Interfaces.RepairWorkflow.IComplaintDocumentRepository,
+    RepairSystem.Infrastructure.Repositories.RepairWorkflow.ComplaintDocumentRepository>();
+builder.Services.AddScoped<RepairSystem.Application.Services.RepairWorkflow.ComplaintDocumentService>();
+builder.Services.AddSingleton<RepairSystem.Api.Validation.IPurchaseInvoicePdfValidator,
+    RepairSystem.Api.Validation.PurchaseInvoicePdfValidator>();
 builder.Services.AddScoped<RepairSystem.Application.Interfaces.ServiceManagement.IServiceManagementRepository,
     RepairSystem.Infrastructure.Repositories.ServiceManagement.ServiceManagementRepository>();
 builder.Services.AddScoped<RepairSystem.Application.Services.ServiceManagement.ServiceManagementService>();
@@ -280,6 +285,7 @@ builder.Services.AddScoped<RepairSystem.Application.Interfaces.Reporting.IReport
     RepairSystem.Infrastructure.Repositories.Reporting.ReportingRepository>();
 builder.Services.AddScoped<RepairSystem.Application.Services.Reporting.ReportingService>();
 builder.Services.AddSingleton<RepairSystem.Api.Reporting.RepairReportPdf>();
+builder.Services.AddSingleton<RepairSystem.Api.Reporting.ReportGenerationGate>();
 
 builder.Services.AddSingleton<
     IAccessTokenGenerator,

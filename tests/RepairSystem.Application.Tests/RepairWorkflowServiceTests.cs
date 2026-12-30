@@ -1,6 +1,7 @@
 using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Interfaces.RepairWorkflow;
 using RepairSystem.Application.Services.RepairWorkflow;
+using RepairSystem.Domain.Constants;
 using RepairSystem.Domain.Entities;
 using RepairSystem.Domain.Enums;
 
@@ -229,6 +230,46 @@ public sealed class RepairWorkflowServiceTests
         Assert.AreEqual(WorkflowError.Conflict, error.Error);
     }
 
+    [TestMethod]
+    public async Task Upload_EnforcesSharedFiveMegabyteLimit()
+    {
+        var repo = new FakeRepository();
+        var service = new RepairWorkflowService(repo);
+
+        var accepted = await service.PrepareAttachmentAsync(
+            101, 20, (int)AttachmentPurpose.RepairProgressProof,
+            "valid.png", "image/png", UploadLimits.MaxFileBytes, Ct);
+        Assert.AreEqual(UploadLimits.MaxFileBytes, accepted.FileSizeBytes);
+
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            service.PrepareAttachmentAsync(101, 20,
+                (int)AttachmentPurpose.RepairProgressProof,
+                "too-large.png", "image/png", UploadLimits.MaxFileBytes + 1, Ct));
+
+        Assert.AreEqual(WorkflowError.Invalid, error.Error);
+    }
+
+    [TestMethod]
+    public async Task Upload_SaveRejectsImageAboveSharedFiveMegabyteLimit()
+    {
+        var repo = new FakeRepository();
+        var attachment = new Attachment
+        {
+            ComplaintId = 101,
+            UploadedByUserId = 20,
+            Purpose = AttachmentPurpose.RepairProgressProof,
+            FilePath = "oversized.png",
+            ContentType = "image/png",
+            FileSizeBytes = UploadLimits.MaxFileBytes + 1,
+            ImageData = new byte[(int)UploadLimits.MaxFileBytes + 1]
+        };
+
+        var error = await Assert.ThrowsExactlyAsync<WorkflowException>(() =>
+            new RepairWorkflowService(repo).SaveAttachmentAsync(attachment, Ct));
+
+        Assert.AreEqual(WorkflowError.Invalid, error.Error);
+        Assert.AreEqual(0, repo.SaveCount);
+    }
     private static Task<QuoteDto> Submit(FakeRepository repo, int actorId) =>
         new RepairWorkflowService(repo).SubmitQuoteAsync(101, actorId,
             new SubmitQuoteRequest("Damaged connector", false, "Physical damage",

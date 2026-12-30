@@ -9,6 +9,7 @@ using RepairSystem.Api.Controllers;
 using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Interfaces.RepairWorkflow;
 using RepairSystem.Application.Services.RepairWorkflow;
+using RepairSystem.Domain.Constants;
 using RepairSystem.Domain.Entities;
 using RepairSystem.Domain.Enums;
 using RepairSystem.Infrastructure.Data;
@@ -116,6 +117,38 @@ public sealed class PhotoStorageTests
         CollectionAssert.AreEqual(bytes, repository.Saved.ImageData!);
     }
 
+    [TestMethod]
+    public async Task Upload_RejectsFilesAboveFiveMegabytesBeforeReadingContent()
+    {
+        var repository = new EvidenceRepository();
+        var controller = CreateController(repository, Path.GetTempPath());
+        using var input = new MemoryStream(new byte[8]);
+        var oversized = new FormFile(input, 0, UploadLimits.MaxFileBytes + 1,
+            "file", "oversized.png");
+
+        var result = await controller.UploadAttachment(10, 0, oversized, default);
+
+        Assert.IsInstanceOfType<BadRequestObjectResult>(result);
+        Assert.IsNull(repository.Saved);
+    }
+
+    [TestMethod]
+    public void Upload_UsesSharedMultipartRequestLimit()
+    {
+        var method = typeof(RepairWorkflowController)
+            .GetMethod(nameof(RepairWorkflowController.UploadAttachment))!;
+        var requestLimit = method.GetCustomAttributes(typeof(RequestSizeLimitAttribute), true)
+            .Cast<RequestSizeLimitAttribute>().Single();
+        var formLimit = method.GetCustomAttributes(typeof(RequestFormLimitsAttribute), true)
+            .Cast<RequestFormLimitsAttribute>().Single();
+
+        var requestLimitBytes = ((Microsoft.AspNetCore.Http.Metadata.IRequestSizeLimitMetadata)requestLimit)
+            .MaxRequestBodySize.GetValueOrDefault();
+
+        Assert.AreEqual(UploadLimits.MaxMultipartRequestBytes, requestLimitBytes);
+        Assert.AreEqual(UploadLimits.MaxMultipartRequestBytes, formLimit.MultipartBodyLengthLimit);
+        Assert.AreEqual(5_000_000L, requestLimitBytes - UploadLimits.MultipartOverheadBytes);
+    }
     private static async Task AssertRejectedImageAsync(byte[] bytes)
     {
         var repository = new EvidenceRepository();

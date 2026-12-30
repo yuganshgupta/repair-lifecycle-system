@@ -238,6 +238,66 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.ToTable("Complaints");
                 });
 
+            modelBuilder.Entity("RepairSystem.Domain.Entities.ComplaintDocument", b =>
+                {
+                    b.Property<int>("ComplaintDocumentId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("ComplaintDocumentId"));
+
+                    b.Property<int>("ComplaintId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("FileData")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.Property<long>("FileSizeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("OriginalFileName")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)");
+
+                    b.Property<byte[]>("Sha256Checksum")
+                        .IsRequired()
+                        .HasColumnType("binary(32)");
+
+                    b.Property<DateTime>("UploadedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("UploadedByUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ComplaintDocumentId");
+
+                    b.HasIndex("UploadedByUserId");
+
+                    b.HasIndex("ComplaintId", "DocumentType", "UploadedAtUtc")
+                        .HasDatabaseName("IX_ComplaintDocuments_ComplaintId_DocumentType_UploadedAtUtc");
+
+                    b.ToTable("ComplaintDocuments", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ComplaintDocuments_ContentType", "[ContentType] = 'application/pdf'");
+
+                            t.HasCheckConstraint("CK_ComplaintDocuments_DocumentType", "[DocumentType] IN (0)");
+
+                            t.HasCheckConstraint("CK_ComplaintDocuments_FileDataLength", "DATALENGTH([FileData]) = [FileSizeBytes]");
+
+                            t.HasCheckConstraint("CK_ComplaintDocuments_FileSize", "[FileSizeBytes] > 0 AND [FileSizeBytes] <= 5000000");
+                        });
+                });
+
             modelBuilder.Entity("RepairSystem.Domain.Entities.ComplaintStatusHistory", b =>
                 {
                     b.Property<int>("ComplaintStatusHistoryId")
@@ -673,6 +733,25 @@ namespace RepairSystem.Infrastructure.Data.Migrations
                     b.Navigation("AssignedTechnician");
 
                     b.Navigation("Customer");
+                });
+
+            modelBuilder.Entity("RepairSystem.Domain.Entities.ComplaintDocument", b =>
+                {
+                    b.HasOne("RepairSystem.Domain.Entities.Complaint", "Complaint")
+                        .WithMany()
+                        .HasForeignKey("ComplaintId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RepairSystem.Domain.Entities.User", "UploadedByUser")
+                        .WithMany()
+                        .HasForeignKey("UploadedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Complaint");
+
+                    b.Navigation("UploadedByUser");
                 });
 
             modelBuilder.Entity("RepairSystem.Domain.Entities.ComplaintStatusHistory", b =>

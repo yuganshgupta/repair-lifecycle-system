@@ -10,12 +10,11 @@ namespace RepairSystem.Api.Controllers;
 [ApiController]
 [Authorize(Roles = "Admin,Technician,Customer")]
 [Route("api/reporting")]
-public sealed class ReportingController(ReportingService service, RepairReportPdf pdf) : ControllerBase
+public sealed class ReportingController(
+    ReportingService service,
+    RepairReportPdf pdf,
+    ReportGenerationGate reportGate) : ControllerBase
 {
-    // Bound the full PDF operation, including loading selected large photo bytes.
-    // A busy report endpoint fails promptly rather than accumulating an unbounded queue.
-    private static readonly SemaphoreSlim ReportSlot = new(1, 1);
-
     [HttpGet("statistics")]
     [Authorize(Roles = "Admin")]
     public Task<IActionResult> Statistics(CancellationToken ct) =>
@@ -28,15 +27,20 @@ public sealed class ReportingController(ReportingService service, RepairReportPd
     [HttpGet("complaints/{complaintId:int:min(1)}/pdf")]
     public Task<IActionResult> Download(int complaintId, CancellationToken ct) => ExecuteAsync(async id =>
     {
-        if (!await ReportSlot.WaitAsync(0, ct))
-            return StatusCode(StatusCodes.Status429TooManyRequests, new { message = "A report is being generated. Please retry shortly." });
-        try
+        // The permit covers both report retrieval (including selected photo bytes) and rendering.
+        // The lease is request-owned and is always released on success, cancellation or failure.
+        using var lease = await reportGate.TryEnterAsync(ct);
+        if (lease is null)
         {
-            var report = await service.GetReportAsync(id, complaintId, ct);
-            var bytes = pdf.Render(report, ct);
-            return File(bytes, "application/pdf", $"repair-report-{complaintId}.pdf");
+            Response.Headers["Retry-After"] = ReportGenerationGate.RetryAfterSeconds.ToString(
+                System.Globalization.CultureInfo.InvariantCulture);
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new { message = "Report generation is at capacity. Please retry shortly." });
         }
-        finally { ReportSlot.Release(); }
+
+        var report = await service.GetReportAsync(id, complaintId, ct);
+        var bytes = pdf.Render(report, ct);
+        return File(bytes, "application/pdf", $"repair-report-{complaintId}.pdf");
     });
 
     private async Task<IActionResult> ExecuteAsync(Func<int, Task<IActionResult>> action)

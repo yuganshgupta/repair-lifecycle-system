@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using RepairSystem.Domain.Entities;
 using RepairSystem.Infrastructure.ReadModels;
 
@@ -35,6 +35,8 @@ public class RepairDbContext : DbContext
 
     public DbSet<Attachment> Attachments
     => Set<Attachment>();
+
+    public DbSet<ComplaintDocument> ComplaintDocuments => Set<ComplaintDocument>();
 
     public DbSet<ServiceRateSettings> ServiceRateSettings => Set<ServiceRateSettings>();
     public DbSet<RepairDispute> RepairDisputes => Set<RepairDispute>();
@@ -401,6 +403,8 @@ public class RepairDbContext : DbContext
                 new { activity.EventType, activity.OccurredAtUtc });
         });
 
+        // Keep the 20 MiB database ceiling for historical rows. New uploads are
+        // constrained to 5,000,000 bytes at the API and application boundaries.
         modelBuilder.Entity<Attachment>(entity =>
         {
             entity.ToTable("Attachments", table =>
@@ -454,6 +458,68 @@ public class RepairDbContext : DbContext
                 x.ComplaintId,
                 x.Purpose
             });
+        });
+
+        modelBuilder.Entity<ComplaintDocument>(entity =>
+        {
+            entity.ToTable("ComplaintDocuments", table =>
+            {
+                table.HasCheckConstraint(
+                    "CK_ComplaintDocuments_FileSize",
+                    "[FileSizeBytes] > 0 AND [FileSizeBytes] <= 5000000");
+
+                table.HasCheckConstraint(
+                    "CK_ComplaintDocuments_FileDataLength",
+                    "DATALENGTH([FileData]) = [FileSizeBytes]");
+
+                table.HasCheckConstraint(
+                    "CK_ComplaintDocuments_ContentType",
+                    "[ContentType] = 'application/pdf'");
+
+                table.HasCheckConstraint(
+                    "CK_ComplaintDocuments_DocumentType",
+                    "[DocumentType] IN (0)");
+            });
+
+            entity.HasKey(x => x.ComplaintDocumentId);
+
+            entity.Property(x => x.DocumentType)
+                .HasConversion<int>()
+                .IsRequired();
+
+            entity.Property(x => x.OriginalFileName)
+                .HasMaxLength(255)
+                .IsRequired();
+
+            entity.Property(x => x.ContentType)
+                .HasMaxLength(50)
+                .IsRequired();
+
+            entity.Property(x => x.FileData)
+                .HasColumnType("varbinary(max)")
+                .IsRequired();
+
+            entity.Property(x => x.Sha256Checksum)
+                .HasColumnType("binary(32)")
+                .IsRequired();
+
+            entity.Property(x => x.UploadedAtUtc)
+                .HasColumnType("datetime2")
+                .IsRequired();
+
+            entity.HasOne(x => x.Complaint)
+                .WithMany()
+                .HasForeignKey(x => x.ComplaintId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(x => x.UploadedByUser)
+                .WithMany()
+                .HasForeignKey(x => x.UploadedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Efficiently list all uploaded documents for one complaint.
+            entity.HasIndex(x => new { x.ComplaintId, x.DocumentType, x.UploadedAtUtc })
+                .HasDatabaseName("IX_ComplaintDocuments_ComplaintId_DocumentType_UploadedAtUtc");
         });
     }
 }

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 
 using RepairSystem.Application.Contracts.RepairWorkflow;
 using RepairSystem.Application.Interfaces.RepairWorkflow;
+using RepairSystem.Domain.Constants;
 using RepairSystem.Domain.Entities;
 using RepairSystem.Domain.Enums;
 
@@ -9,7 +10,6 @@ namespace RepairSystem.Application.Services.RepairWorkflow;
 
 public sealed class RepairWorkflowService
 {
-    private const long MaxFileBytes = 20L * 1024 * 1024;
 
     private readonly IRepairWorkflowRepository _repository;
 
@@ -271,11 +271,11 @@ public sealed class RepairWorkflowService
                 "Invalid attachment purpose.");
         }
 
-        if (size <= 0 || size > MaxFileBytes)
+        if (size <= 0 || size > UploadLimits.MaxFileBytes)
         {
             throw new WorkflowException(
                 WorkflowError.Invalid,
-                "The file must be no larger than 20 MB.");
+                "The file must be no larger than 5 MB (5,000,000 bytes).");
         }
 
         if (contentType is not ("image/jpeg" or "image/png"))
@@ -341,10 +341,10 @@ public sealed class RepairWorkflowService
     {
         if (attachment.ImageData is null ||
             attachment.ImageData.LongLength != attachment.FileSizeBytes ||
-            attachment.FileSizeBytes <= 0 || attachment.FileSizeBytes > MaxFileBytes)
+            attachment.FileSizeBytes <= 0 || attachment.FileSizeBytes > UploadLimits.MaxFileBytes)
         {
             throw new WorkflowException(WorkflowError.Invalid,
-                "Image data does not match the declared file size.");
+                "Image data does not match the declared file size or exceeds the 5 MB upload limit.");
         }
 
         attachment.Sha256Checksum = SHA256.HashData(attachment.ImageData);

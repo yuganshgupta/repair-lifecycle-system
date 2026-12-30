@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text;
+using UglyToad.PdfPig;
+using UglyToad.PdfPig.DocumentLayoutAnalysis.TextExtractor;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -126,26 +128,44 @@ public sealed class ReportingTests
     }
 
     [TestMethod]
-    public void Pdf_ProducesDocumentWithMultiplePagesAndStoredPhoto()
+    public void Pdf_ProducesReadableStructuredReport()
+    {
+        var bytes = new RepairReportPdf().Render(SampleReport(), default);
+        Assert.IsTrue(bytes.AsSpan().StartsWith("%PDF-"u8));
+        Assert.IsLessThan(20 * 1024 * 1024, bytes.Length);
+
+        var text = ExtractPdfText(bytes, out var pageCount);
+        Assert.IsGreaterThanOrEqualTo(1, pageCount);
+        StringAssert.Contains(text, "REPAIR REPORT");
+        StringAssert.Contains(text, "TKT-01");
+        StringAssert.Contains(text, "Customer A");
+        StringAssert.Contains(text, "Intermittent shutdown");
+        StringAssert.Contains(text, "DIAGNOSIS AND QUOTATION");
+        StringAssert.Contains(text, "ESTIMATED REPAIR TOTAL");
+        StringAssert.Contains(text.ToUpperInvariant(), "NOT A PAYMENT RECEIPT");
+    }
+
+    [TestMethod]
+    public void Pdf_PaginatesLongHistoryAndRetainsReadableText()
     {
         var report = SampleReport() with
         {
-            History = Enumerable.Range(0, 100).Select(i => new ReportHistory("Assigned",
-                "InDiagnosis", "Technician", Day.AddMinutes(i))).ToArray(),
-            HistoryCount = 100,
+            History = Enumerable.Range(1, 120).Select(i => new ReportHistory(
+                "InDiagnosis", "InRepair", $"Technician {i}", Day.AddMinutes(i))).ToArray(),
+            HistoryCount = 120,
             Evidence = [new(1, "CustomerIssueProof", "Customer A", Day, 79, true)],
             EvidenceCount = 1,
             Photos = [new(1, AttachmentPurpose.CustomerIssueProof, Day, "image/png",
                 Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGOUS9nHwMDAxMDAwMDAAAAOigFEJGMdqgAAAABJRU5ErkJggg=="))]
         };
         var bytes = new RepairReportPdf().Render(report, default);
-        var text = Encoding.ASCII.GetString(bytes);
-        Assert.IsTrue(text.StartsWith("%PDF-", StringComparison.Ordinal));
-        Assert.IsTrue(text.TrimEnd().EndsWith("%%EOF", StringComparison.Ordinal));
-        Assert.IsGreaterThan(1000, bytes.Length);
-        // Skia writes page and image object dictionaries; content streams may be compressed.
-        Assert.IsGreaterThanOrEqualTo(2, System.Text.RegularExpressions.Regex.Matches(text, @"/Type\s*/Page\b").Count);
-        StringAssert.Contains(text, "/Image");
+        var text = ExtractPdfText(bytes, out var pageCount);
+
+        Assert.IsGreaterThanOrEqualTo(3, pageCount);
+        StringAssert.Contains(text, "Technician 1");
+        StringAssert.Contains(text, "Technician 120");
+        StringAssert.Contains(text, "PHOTOGRAPHIC EVIDENCE");
+        StringAssert.Contains(text.ToUpperInvariant(), "NOT A PAYMENT RECEIPT");
     }
 
     [TestMethod]
@@ -157,7 +177,74 @@ public sealed class ReportingTests
             Photos = [new(5, AttachmentPurpose.CustomerIssueProof, Day, "image/png", new byte[16])]
         };
         var bytes = new RepairReportPdf().Render(report, default);
-        Assert.IsTrue(bytes.AsSpan().StartsWith("%PDF-"u8));
+        var text = ExtractPdfText(bytes, out var pageCount);
+
+        Assert.IsGreaterThanOrEqualTo(1, pageCount);
+        StringAssert.Contains(text, "No quotation has been submitted");
+        StringAssert.Contains(text, "Preview unavailable");
+    }
+
+    [TestMethod]
+    public async Task Pdf_RendersThreeReportsInParallelAndEachPdfIsReadable()
+    {
+        using var gate = new ReportGenerationGate(3, TimeSpan.FromSeconds(10));
+        using var barrier = new Barrier(3);
+
+        // Dedicated workers ensure all three renders reach the start barrier simultaneously;
+        // this tests the real renderer under parallel calls, not just sequential gate leases.
+        var tasks = Enumerable.Range(0, 3).Select(index => Task.Factory.StartNew(() =>
+        {
+            using var lease = gate.TryEnterAsync(CancellationToken.None).AsTask().GetAwaiter().GetResult()
+                ?? throw new AssertFailedException("A concurrent report slot was not granted.");
+            if (!barrier.SignalAndWait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("The three report renders did not reach the parallel start barrier.");
+
+            var sample = SampleReport();
+            var report = sample with
+            {
+                Header = sample.Header with { TicketNumber = $"TKT-PARALLEL-{index}" }
+            };
+            return new RepairReportPdf().Render(report, CancellationToken.None);
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+
+        var outputs = await Task.WhenAll(tasks);
+        Assert.HasCount(3, outputs);
+        for (var i = 0; i < outputs.Length; i++)
+        {
+            Assert.IsTrue(outputs[i].AsSpan().StartsWith("%PDF-"u8));
+            var text = ExtractPdfText(outputs[i], out var pageCount);
+            Assert.IsGreaterThanOrEqualTo(1, pageCount);
+            StringAssert.Contains(text, $"TKT-PARALLEL-{i}");
+            StringAssert.Contains(text.ToUpperInvariant(), "NOT A PAYMENT RECEIPT");
+        }
+    }
+
+    [TestMethod]
+    public async Task PdfEndpoint_Returns429AndRetryAfterWhenGenerationGateIsFull()
+    {
+        using var gate = new ReportGenerationGate(3, TimeSpan.FromMilliseconds(200));
+        using var first = await gate.TryEnterAsync(CancellationToken.None)
+            ?? throw new AssertFailedException("First report slot was not granted.");
+        using var second = await gate.TryEnterAsync(CancellationToken.None)
+            ?? throw new AssertFailedException("Second report slot was not granted.");
+        using var third = await gate.TryEnterAsync(CancellationToken.None)
+            ?? throw new AssertFailedException("Third report slot was not granted.");
+
+        using var factory = new RepairApiFactory();
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IReportingRepository>();
+            services.AddSingleton<IReportingRepository>(new ReportRepository());
+            services.RemoveAll<ReportGenerationGate>();
+            services.AddSingleton(gate);
+        }));
+        using var client = configured.CreateClient();
+        Authenticate(client, "Customer", 10);
+
+        using var response = await client.GetAsync("/api/reporting/complaints/1/pdf");
+        Assert.AreEqual(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.IsTrue(response.Headers.TryGetValues("Retry-After", out var retryAfter));
+        Assert.AreEqual("5", retryAfter!.Single());
     }
 
     [TestMethod]
@@ -193,6 +280,23 @@ public sealed class ReportingTests
         Assert.IsTrue(response.Headers.CacheControl?.NoStore ?? false);
         var bytes = await response.Content.ReadAsByteArrayAsync();
         Assert.IsTrue(bytes.AsSpan().StartsWith("%PDF-"u8));
+    }
+
+    private static string ExtractPdfText(byte[] bytes, out int pageCount)
+    {
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var document = PdfDocument.Open(stream);
+
+        pageCount = document.NumberOfPages;
+
+        var extractedWords = document.GetPages()
+            .SelectMany(page => page.GetWords())
+            .Select(word => word.Text);
+
+        return System.Text.RegularExpressions.Regex.Replace(
+            string.Join(" ", extractedWords),
+            @"\s+",
+            " ").Trim();
     }
 
     private static RepairReport SampleReport() => new(

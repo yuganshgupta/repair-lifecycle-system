@@ -1,10 +1,13 @@
-﻿@implements IDisposable
+@implements IAsyncDisposable
 @using System.Net.Http.Headers
 @using System.Text.Json
+@using Microsoft.JSInterop
+@using RepairSystem.Domain.Constants
 
 @inject IHttpClientFactory HttpClientFactory
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IApiTokenSessionStore TokenStore
+@inject IJSRuntime JS
 
 <div class="container mt-4 mb-5">
 
@@ -155,10 +158,75 @@
                                    class="form-control" />
 
                         <small class="text-muted">
-                            JPEG or PNG. Maximum 20 MiB, 8192 pixels per side, and 24 megapixels. Single-frame images only.
+                            JPEG or PNG. Maximum 5 MB (5,000,000 bytes), 8192 pixels per side, and 24 megapixels. Single-frame images only.
                         </small>
                     </div>
                 }
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
+                    <div>
+                        <h4 class="mb-1">Purchase invoices</h4>
+                        <p class="text-muted mb-0">Original device purchase invoices submitted as supporting warranty evidence.</p>
+                    </div>
+                    <span class="badge bg-light text-dark">PDF only</span>
+                </div>
+
+                @if (_invoiceDocuments.Count == 0)
+                {
+                    <p class="text-muted mt-3 mb-0">No purchase invoice has been uploaded for this complaint.</p>
+                }
+                else
+                {
+                    <div class="table-responsive mt-3">
+                        <table class="table table-sm align-middle">
+                            <thead>
+                                <tr>
+                                    <th scope="col">File</th>
+                                    <th scope="col">Uploaded (UTC)</th>
+                                    <th scope="col">Size</th>
+                                    <th scope="col" class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var invoice in _invoiceDocuments)
+                                {
+                                    <tr @key="invoice.ComplaintDocumentId">
+                                        <td class="text-break">
+                                            <strong>@invoice.OriginalFileName</strong>
+                                            <div class="text-muted small">SHA-256: @invoice.Sha256Checksum</div>
+                                        </td>
+                                        <td>@invoice.UploadedAtUtc.ToString("dd MMM yyyy HH:mm")</td>
+                                        <td>@invoice.FileSizeBytes.ToString("N0") bytes</td>
+                                        <td class="text-end">
+                                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                                    disabled="@(_busy || _refreshRequired)"
+                                                    @onclick="() => DownloadInvoiceAsync(invoice)">
+                                                Download PDF
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                @if (_isCustomer)
+                {
+                    <div class="border-top mt-3 pt-3">
+                        <label class="form-label" for="purchase-invoice-file">Upload original purchase invoice</label>
+                        <InputFile id="purchase-invoice-file" @key="_invoiceInputVersion"
+                                   OnChange="UploadInvoiceAsync" accept=".pdf,application/pdf"
+                                   disabled="@(_busy || _refreshRequired)" class="form-control" />
+                        <small class="text-muted d-block mt-2">PDF only · Maximum 5 MB (5,000,000 bytes). You may upload a corrected or supplementary invoice later.</small>
+                    </div>
+                }
+
+                <p class="text-muted small mt-3 mb-0">An uploaded invoice is supporting evidence only. It does not automatically establish warranty coverage or approve a warranty claim.</p>
             </div>
         </div>
 
@@ -455,6 +523,8 @@
     public int ComplaintId { get; set; }
 
     private WorkflowView? _view;
+    private List<PurchaseInvoiceView> _invoiceDocuments = new();
+    private IJSObjectReference? _invoiceDownloadModule;
 
     private bool _isTechnician;
     private bool _isCustomer;
@@ -470,6 +540,7 @@
     private bool _disposed;
     private bool _refreshRequired;
     private int _inputVersion;
+    private int _invoiceInputVersion;
 
     private bool? WarrantyAssessment => _view?.ClaimedWarranty == false ? false : _warrantySelection switch
     {
@@ -482,8 +553,6 @@
 
     private int _purpose;
 
-    private const long MaxFileBytes =
-        20L * 1024 * 1024;
 
     private readonly List<LineInput> _items =
         new() { new LineInput() };
@@ -535,13 +604,6 @@
 
     private Task RefreshAsync() => RunAsync(LoadAsync);
 
-    public void Dispose()
-    {
-        _disposed = true;
-        _lifetime.Cancel();
-        _lifetime.Dispose();
-    }
-
     private void AddItem()
     {
         if (!_busy && !_refreshRequired && _items.Count < 100)
@@ -561,6 +623,8 @@
     private async Task LoadAsync(HttpClient client)
     {
         _refreshRequired = true;
+        // Never retain invoices from a previous complaint if either refresh fails.
+        _invoiceDocuments.Clear();
         using var response = await client.GetAsync(ApiRoute, _ct);
 
         await EnsureSuccessAsync(response);
@@ -571,6 +635,12 @@
             throw new InvalidOperationException("The API returned unexpected repair details. Refresh and try again.");
 
         _view = view;
+
+        using var documentsResponse = await client.GetAsync($"{ApiRoute}/documents", _ct);
+        await EnsureSuccessAsync(documentsResponse);
+        _invoiceDocuments = await documentsResponse.Content
+            .ReadFromJsonAsync<List<PurchaseInvoiceView>>(cancellationToken: _ct) ?? new();
+
         _refreshRequired = false;
 
         if (_isCustomer)
@@ -657,6 +727,64 @@
         });
     }
 
+    private async Task UploadInvoiceAsync(InputFileChangeEventArgs args)
+    {
+        if (args.FileCount == 0)
+            return;
+
+        if (_busy || _disposed || _refreshRequired || !_isCustomer)
+            return;
+
+        await RunAsync(async client =>
+        {
+            var file = args.File;
+            if (file.Size <= 0 || file.Size > UploadLimits.MaxFileBytes)
+                throw new InvalidOperationException("The purchase invoice must be no larger than 5 MB (5,000,000 bytes).");
+
+            if (!file.Name.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Select a PDF file with a .pdf filename.");
+
+            await using var stream = file.OpenReadStream(UploadLimits.MaxFileBytes, _ct);
+            using var form = new MultipartFormDataContent();
+            using var content = new StreamContent(stream);
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
+            form.Add(content, "file", file.Name);
+
+            _refreshRequired = true;
+            using var response = await client.PostAsync(
+                $"{ApiRoute}/documents/purchase-invoice", form, _ct);
+
+            if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                _refreshRequired = false;
+            await EnsureSuccessAsync(response);
+
+            await RefreshAfterMutationAsync(client, "Purchase invoice uploaded successfully.");
+        });
+
+        if (!_disposed) _invoiceInputVersion++;
+    }
+
+    private Task DownloadInvoiceAsync(PurchaseInvoiceView invoice)
+    {
+        if (_busy || _disposed || _refreshRequired)
+            return Task.CompletedTask;
+
+        return RunAsync(async client =>
+        {
+            using var response = await client.GetAsync(
+                $"{ApiRoute}/documents/{invoice.ComplaintDocumentId}", _ct);
+            await EnsureSuccessAsync(response);
+
+            var bytes = await response.Content.ReadAsByteArrayAsync(_ct);
+            await using var stream = new MemoryStream(bytes, writable: false);
+            using var streamReference = new DotNetStreamReference(stream);
+            _invoiceDownloadModule ??= await JS.InvokeAsync<IJSObjectReference>(
+                "import", _ct, "./js/purchaseInvoiceDownload.js");
+            await _invoiceDownloadModule.InvokeVoidAsync(
+                "downloadFileFromStream", _ct, invoice.OriginalFileName, streamReference);
+        });
+    }
+
     private async Task UploadAsync(InputFileChangeEventArgs args)
     {
         if (_busy || _disposed || _refreshRequired || !CanUpload)
@@ -666,14 +794,14 @@
         {
             var file = args.File;
 
-            if (file.Size <= 0 || file.Size > MaxFileBytes)
+            if (file.Size <= 0 || file.Size > UploadLimits.MaxFileBytes)
             {
                 throw new InvalidOperationException(
-                    "Maximum allowed file size is 20 MB.");
+                    "Maximum allowed file size is 5 MB (5,000,000 bytes).");
             }
 
             await using var stream =
-                file.OpenReadStream(MaxFileBytes, _ct);
+                file.OpenReadStream(UploadLimits.MaxFileBytes, _ct);
 
             using var form = new MultipartFormDataContent();
 
@@ -765,7 +893,11 @@
         }
         catch (IOException)
         {
-            _error = "The photograph could not be read.";
+            _error = "The selected file could not be read.";
+        }
+        catch (JSException)
+        {
+            _error = "The invoice could not be downloaded. Refresh the page and try again.";
         }
         catch (JsonException)
         {
@@ -851,6 +983,41 @@
         int Quantity,
         decimal UnitPrice,
         decimal TotalPrice);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+
+        if (_invoiceDownloadModule is not null)
+        {
+            try
+            {
+                await _invoiceDownloadModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // The Blazor circuit has already disconnected.
+            }
+            catch (OperationCanceledException)
+            {
+                // The JS interop call was cancelled during circuit shutdown.
+            }
+        }
+    }
+
+    public sealed record PurchaseInvoiceView(
+        int ComplaintDocumentId,
+        int ComplaintId,
+        string OriginalFileName,
+        string ContentType,
+        long FileSizeBytes,
+        DateTime UploadedAtUtc,
+        string Sha256Checksum);
 
     public sealed record EvidenceView(
         int AttachmentId,

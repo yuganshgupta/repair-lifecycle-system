@@ -1,6 +1,7 @@
-﻿
+
 using System.Security.Claims;
 using RepairSystem.Api.Evidence;
+using RepairSystem.Domain.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
@@ -15,8 +16,6 @@ namespace RepairSystem.Api.Controllers;
 [Route("api/repair-workflow/{complaintId:int:min(1)}")]
 public sealed class RepairWorkflowController : ControllerBase
 {
-    private const long MaxFileBytes = 20L * 1024 * 1024;
-    private const long MaxRequestBytes = 21L * 1024 * 1024;
 
     private readonly RepairWorkflowService _service;
     private readonly IWebHostEnvironment _environment;
@@ -78,9 +77,8 @@ public sealed class RepairWorkflowController : ControllerBase
 
     [HttpPost("attachments")]
     [Authorize(Roles = "Customer,Technician")]
-    [RequestSizeLimit(MaxRequestBytes)]
-    [RequestFormLimits(
-        MultipartBodyLengthLimit = MaxFileBytes)]
+    [RequestSizeLimit(UploadLimits.MaxMultipartRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = UploadLimits.MaxMultipartRequestBytes)]
     public Task<IActionResult> UploadAttachment(
         int complaintId,
         [FromQuery, BindRequired] int purpose,
@@ -90,11 +88,11 @@ public sealed class RepairWorkflowController : ControllerBase
         return ExecuteAsync(async userId =>
         {
             if (file.Length <= 0 ||
-                file.Length > MaxFileBytes)
+                file.Length > UploadLimits.MaxFileBytes)
             {
                 return BadRequest(new
                 {
-                    message = "Maximum allowed file size is 20 MB."
+                    message = "Maximum allowed file size is 5 MB (5,000,000 bytes)."
                 });
             }
 
