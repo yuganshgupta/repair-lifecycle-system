@@ -1418,3 +1418,584 @@ a {
         color: var(--rl-text-muted);
         margin-bottom: 22px;
     }
+/* ==========================================================================
+   BATCH R - APPLICATION UI SYSTEM
+   Shared shell, page headers, surfaces, controls, tables and responsive states.
+   ========================================================================== */
+
+:root {
+    --rl-radius-large: 12px;
+    --rl-radius-pill: 999px;
+    --rl-elevation-card: 0 1px 2px rgb(22 39 67 / 4%), 0 6px 18px rgb(22 39 67 / 5%);
+    --rl-focus-ring: 0 0 0 3px rgb(59 130 246 / 24%);
+    --rl-navigation-border: rgb(224 233 247 / 12%);
+}
+
+.rl-skip-link {
+    position: fixed;
+    z-index: 2000;
+    top: 10px;
+    left: 10px;
+    padding: 10px 14px;
+    transform: translateY(-160%);
+    border-radius: var(--rl-radius);
+    background: #ffffff;
+    color: var(--rl-text);
+    font-weight: 700;
+    box-shadow: var(--rl-elevation, 0 8px 24px rgb(15 23 42 / 18%));
+}
+
+.rl-skip-link:focus {
+    transform: translateY(0);
+}
+
+.rl-app-header {
+    position: relative;
+    z-index: 100;
+    background: var(--rl-navigation, #172b43);
+    color: var(--rl-navigation-text, #eef4fc);
+    border-bottom: 1px solid #263c5b;
+    box-shadow: var(--rl-elevation, 0 8px 24px rgb(15 23 42 / 18%));
+}
+
+.rl-app-header-top {
+    width: calc(100% - 40px);
+    max-width: 1440px;
+    min-height: 76px;
+    margin: 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+}
+
+.rl-app-brand {
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.rl-app-brand:hover {
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.rl-app-brand-mark {
+    width: 42px;
+    height: 42px;
+    display: grid;
+    place-items: center;
+    border: 1px solid rgb(255 255 255 / 18%);
+    border-radius: 12px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 19px;
+}
+
+.rl-app-brand-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+}
+
+.rl-app-brand-copy strong {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .1px;
+}
+
+.rl-app-brand-copy small {
+    margin-top: 4px;
+    color: #aebed4;
+    font-size: 11px;
+    letter-spacing: .35px;
+}
+
+.rl-app-user-area {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+}
+
+.rl-app-user-copy {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+}
+
+.rl-app-user-name {
+    max-width: 260px;
+    overflow: hidden;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.rl-app-role-pill {
+    padding: 3px 9px;
+    border: 1px solid rgb(224 233 247 / 20%);
+    border-radius: var(--rl-radius-pill);
+    background: rgb(224 233 247 / 9%);
+    color: #d7e5f8;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .45px;
+    text-transform: uppercase;
+}
+
+.rl-app-logout-form {
+    margin: 0;
+}
+
+.rl-app-logout-button {
+    position: relative;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid rgb(224 233 247 / 30%);
+    border-radius: var(--rl-radius);
+    background: transparent;
+    color: #eef4fc;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+.rl-app-logout-button:hover {
+    border-color: rgb(224 233 247 / 55%);
+    background: rgb(224 233 247 / 10%);
+}
+
+.rl-app-nav {
+    border-top: 1px solid var(--rl-navigation-border);
+}
+
+.rl-app-nav-inner {
+    width: calc(100% - 40px);
+    max-width: 1440px;
+    min-height: 48px;
+    margin: 0 auto;
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #536985 transparent;
+}
+
+.rl-app-nav-link {
+    position: relative;
+    flex: 0 0 auto;
+    min-height: 48px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 13px;
+    border-bottom: 3px solid transparent;
+    color: #bdcbe0;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+
+.rl-app-nav-link:hover {
+    background: rgb(255 255 255 / 6%);
+    color: #ffffff;
+    text-decoration: none;
+}
+
+.rl-app-nav-link.active {
+    border-bottom-color: #60a5fa;
+    background: rgb(96 165 250 / 12%);
+    color: #ffffff;
+}
+
+.rl-app-nav-link i {
+    font-size: 14px;
+}
+
+.rl-app-main {
+    min-height: calc(100vh - 124px);
+    background: var(--rl-page-bg);
+    color: var(--rl-text);
+}
+
+.rl-page {
+    padding-top: 28px;
+    padding-bottom: 48px;
+}
+
+.rl-page-header {
+    min-width: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 24px;
+    padding: 22px 24px;
+    border: 1px solid var(--rl-border);
+    border-radius: var(--rl-radius-large);
+    background: var(--rl-surface);
+    box-shadow: var(--rl-elevation-card);
+}
+
+.rl-page-header > div {
+    min-width: 0;
+}
+
+.rl-page-eyebrow {
+    margin: 0 0 7px;
+    color: var(--rl-primary);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.05px;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+
+.rl-page-title {
+    margin: 0;
+    color: var(--rl-text);
+    font-size: clamp(23px, 2.3vw, 29px);
+    font-weight: 700;
+    letter-spacing: -.55px;
+    line-height: 1.2;
+}
+
+.rl-page-description {
+    max-width: 720px;
+    margin: 8px 0 0;
+    color: var(--rl-text-muted);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.rl-page-section-header {
+    min-width: 0;
+    margin-bottom: 18px;
+}
+
+.rl-page-section-header h2,
+.rl-page-section-header h3 {
+    color: var(--rl-text);
+    font-weight: 700;
+    letter-spacing: -.2px;
+}
+
+.rl-content-card,
+.rl-admin-page .card,
+.rl-admin-page .mud-paper,
+.rl-workflow-page .rl-workflow-card,
+.rl-explorer-page > .card,
+.rl-assigned-repairs .card,
+.rl-ticket-assignments-page .card {
+    border: 1px solid var(--rl-border);
+    border-radius: var(--rl-radius-large);
+    background: var(--rl-surface);
+    box-shadow: var(--rl-elevation-card);
+}
+
+.rl-admin-page .card-header,
+.rl-workflow-page .rl-workflow-card > .card-header,
+.rl-explorer-page .card-header {
+    border-bottom: 1px solid var(--rl-border);
+    background: var(--rl-surface-secondary);
+}
+
+.rl-admin-page .mud-paper {
+    background: var(--rl-surface);
+}
+
+.rl-admin-page .mud-table-container {
+    border-radius: 0 0 var(--rl-radius-large) var(--rl-radius-large);
+}
+
+.rl-admin-page .mud-table,
+.rl-admin-page .mud-table-root {
+    color: var(--rl-text);
+}
+
+.rl-admin-page .mud-table-head .mud-table-cell {
+    background: var(--rl-surface-secondary);
+    color: var(--rl-text-muted);
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: .45px;
+    text-transform: uppercase;
+}
+
+.rl-page .form-label,
+.rl-page label {
+    color: var(--rl-text);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.rl-page .form-control,
+.rl-page .form-select {
+    min-height: 42px;
+    border-color: #cbd7e6;
+    border-radius: var(--rl-radius);
+    background-color: #ffffff;
+    color: var(--rl-text);
+    font-size: 13px;
+}
+
+.rl-page textarea.form-control {
+    min-height: 88px;
+}
+
+.rl-page .form-control:focus,
+.rl-page .form-select:focus {
+    border-color: #60a5fa;
+    box-shadow: var(--rl-focus-ring);
+}
+
+.rl-page .btn,
+.rl-dashboard .btn {
+    min-height: 38px;
+    border-radius: var(--rl-radius);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0;
+}
+
+.rl-page .mud-button-root {
+    min-height: 38px;
+    border-radius: var(--rl-radius);
+    font-family: var(--rl-font-family);
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0;
+    text-transform: none;
+    box-shadow: none;
+}
+
+.rl-page .mud-button-root:hover {
+    box-shadow: none;
+}
+
+.rl-page .btn-primary,
+.rl-dashboard .btn-primary {
+    border-color: var(--rl-primary);
+    background: var(--rl-primary);
+    box-shadow: 0 1px 2px rgb(37 99 235 / 16%);
+}
+
+.rl-page .btn-primary:hover,
+.rl-dashboard .btn-primary:hover {
+    border-color: var(--rl-primary-hover);
+    background: var(--rl-primary-hover);
+}
+
+.rl-page .table,
+.rl-dashboard .table {
+    color: var(--rl-text);
+    font-size: 13px;
+}
+
+.rl-page .table > :not(caption) > * > *,
+.rl-dashboard .table > :not(caption) > * > * {
+    border-color: var(--rl-border);
+}
+
+.rl-page .table thead th,
+.rl-dashboard .table thead th {
+    background: var(--rl-surface-secondary);
+    color: var(--rl-text-muted);
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: .5px;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.rl-page .table tbody td,
+.rl-dashboard .table tbody td {
+    vertical-align: middle;
+}
+
+.rl-page .alert,
+.rl-dashboard .alert {
+    border-radius: var(--rl-radius);
+    font-size: 13px;
+}
+
+.rl-workflow-page > .rl-page-header {
+    margin-bottom: 22px;
+}
+
+.rl-workflow-page .rl-workflow-card {
+    margin-bottom: 20px;
+    overflow: hidden;
+}
+
+.rl-workflow-page .rl-workflow-card > .card-body {
+    padding: clamp(16px, 2.4vw, 24px);
+}
+
+.rl-workflow-page .rl-workflow-card h4,
+.rl-workflow-page .rl-workflow-card h5 {
+    color: var(--rl-text);
+    font-weight: 700;
+}
+
+.rl-explorer-page > .card {
+    overflow: hidden;
+}
+
+.rl-explorer-page > .card > .card-body {
+    padding: clamp(16px, 2.5vw, 24px);
+}
+
+.rl-ticket-assignments-page .nav-tabs {
+    gap: 6px;
+    border-bottom: 1px solid var(--rl-border);
+}
+
+.rl-ticket-assignments-page .nav-tabs .nav-link {
+    border: 1px solid transparent;
+    border-bottom: 0;
+    border-radius: 9px 9px 0 0;
+    color: var(--rl-text-muted);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.rl-ticket-assignments-page .nav-tabs .nav-link.active {
+    border-color: var(--rl-border);
+    background: var(--rl-surface);
+    color: var(--rl-primary);
+}
+
+.rl-ticket-assignments-page .tab-content {
+    border-color: var(--rl-border) !important;
+    border-radius: 0 0 var(--rl-radius-large) var(--rl-radius-large);
+    background: var(--rl-surface);
+}
+
+.rl-assigned-repairs .card-header {
+    border-bottom: 1px solid var(--rl-border);
+    background: var(--rl-surface-secondary);
+}
+
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 3px solid rgb(59 130 246 / 65%);
+    outline-offset: 2px;
+}
+
+.rl-app-nav-link:focus-visible {
+    outline-offset: -3px;
+}
+
+@media (max-width: 767.98px) {
+    .rl-app-header-top {
+        width: calc(100% - 28px);
+        min-height: 68px;
+        flex-wrap: wrap;
+        gap: 10px 12px;
+        padding: 10px 0;
+    }
+
+    .rl-app-nav-inner {
+        width: calc(100% - 20px);
+    }
+
+    .rl-app-user-area {
+        gap: 8px;
+    }
+
+    .rl-app-user-name {
+        max-width: 150px;
+        font-size: 11px;
+    }
+
+    .rl-app-logout-button {
+        width: 38px;
+        padding: 8px;
+    }
+
+    .rl-app-logout-button span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .rl-page {
+        padding-top: 20px;
+        padding-bottom: 32px;
+    }
+
+    .rl-page-header {
+        align-items: flex-start;
+        flex-direction: column;
+        padding: 18px;
+        margin-bottom: 20px;
+    }
+
+    .rl-page-header > .d-flex,
+    .rl-page-header > div + div {
+        width: 100%;
+    }
+
+    .rl-page-header .btn,
+    .rl-page-header .mud-button-root {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 420px) {
+    .rl-app-header-top {
+        gap: 8px;
+    }
+
+    .rl-app-brand-copy small {
+        display: none;
+    }
+
+    .rl-app-brand-copy strong {
+        font-size: 13px;
+    }
+
+    .rl-app-brand-mark {
+        width: 38px;
+        height: 38px;
+    }
+
+    .rl-app-user-name {
+        max-width: 106px;
+    }
+
+    .rl-app-role-pill {
+        font-size: 9px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rl-app-nav-link,
+    .rl-app-logout-button,
+    .rl-page .btn {
+        transition: none;
+    }
+}

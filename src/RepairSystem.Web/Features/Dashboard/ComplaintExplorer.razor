@@ -10,16 +10,17 @@
 
 <PageTitle>Browse complaints</PageTitle>
 
-<div class="container mt-4 mb-5">
-    <div class="d-flex justify-content-between flex-wrap gap-2 mb-3">
+<div class="container rl-page rl-explorer-page mt-4 mb-5">
+    <header class="rl-page-header d-flex justify-content-between flex-wrap gap-3 mb-4">
         <div>
-            <h1>Browse complaints</h1>
-            <p class="text-muted">Search the complaints you have permission to access.</p>
+            <p class="rl-page-eyebrow">REPAIR WORKSPACE</p>
+            <h1 class="rl-page-title">Browse complaints</h1>
+            <p class="rl-page-description">Search the complaints you have permission to access.</p>
         </div>
-        <a class="btn btn-outline-primary align-self-start" href="/dashboard">Back to dashboard</a>
-    </div>
+        <a class="btn btn-outline-secondary align-self-start" href="/dashboard">Dashboard</a>
+    </header>
 
-    <div class="card mb-4"><div class="card-body">
+    <div class="card rl-content-card mb-4"><div class="card-body">
         <form @onsubmit="ApplyAsync" @onsubmit:preventDefault>
             <fieldset disabled="@_busy">
                 <div class="row g-3">

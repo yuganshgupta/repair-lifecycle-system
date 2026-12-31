@@ -1,8 +1,100 @@
 ﻿@using RepairSystem.Web.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Forms
 @inherits LayoutComponentBase
 
+<a class="rl-skip-link" href="#main-content">Skip to content</a>
 
-<main class="min-vh-100">
+<AuthorizeView>
+    <Authorized Context="authState">
+        <header class="rl-app-header">
+            <div class="rl-app-header-top">
+                <a class="rl-app-brand" href="/dashboard" aria-label="Repair Lifecycle System dashboard">
+                    <span class="rl-app-brand-mark" aria-hidden="true">
+                        <i class="bi bi-tools"></i>
+                    </span>
+                    <span class="rl-app-brand-copy">
+                        <strong>Repair Lifecycle</strong>
+                        <small>Service workspace</small>
+                    </span>
+                </a>
+
+                <div class="rl-app-user-area">
+                    <div class="rl-app-user-copy">
+                        <span class="rl-app-user-name">@(authState.User.Identity?.Name ?? "Signed in")</span>
+                        <span class="rl-app-role-pill">
+                            @(authState.User.IsInRole("Admin") ? "Administrator" : authState.User.IsInRole("Technician") ? "Technician" : "Customer")
+                        </span>
+                    </div>
+                    <form method="post" action="/auth/logout" class="rl-app-logout-form">
+                        <AntiforgeryToken />
+                        <button type="submit" class="rl-app-logout-button" title="Sign out" aria-label="Sign out">
+                            <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
+                            <span>Sign out</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <nav class="rl-app-nav" aria-label="Primary navigation">
+                <div class="rl-app-nav-inner">
+                    <NavLink href="/dashboard" Match="NavLinkMatch.All" class="rl-app-nav-link">
+                        <i class="bi bi-grid-1x2" aria-hidden="true"></i>
+                        Overview
+                    </NavLink>
+
+                    <NavLink href="/complaints/explore" class="rl-app-nav-link">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        Explore repairs
+                    </NavLink>
+
+                    @if (authState.User.IsInRole("Technician"))
+                    {
+                        <NavLink href="/ticket-assignments" class="rl-app-nav-link">
+                            <i class="bi bi-inboxes" aria-hidden="true"></i>
+                            Ticket queue
+                        </NavLink>
+                    }
+
+                    @if (authState.User.IsInRole("Admin"))
+                    {
+                        <NavLink href="/admin/assignments" class="rl-app-nav-link">
+                            <i class="bi bi-person-plus" aria-hidden="true"></i>
+                            New assignments
+                        </NavLink>
+                        <NavLink href="/ticket-assignments" class="rl-app-nav-link">
+                            <i class="bi bi-arrow-left-right" aria-hidden="true"></i>
+                            Active assignments
+                        </NavLink>
+                        <NavLink href="/admin/users" class="rl-app-nav-link">
+                            <i class="bi bi-people" aria-hidden="true"></i>
+                            Users
+                        </NavLink>
+                        <NavLink href="/admin/disputes" class="rl-app-nav-link">
+                            <i class="bi bi-chat-square-text" aria-hidden="true"></i>
+                            Disputes
+                        </NavLink>
+                        <NavLink href="/admin/service-rates" class="rl-app-nav-link">
+                            <i class="bi bi-currency-rupee" aria-hidden="true"></i>
+                            Service rates
+                        </NavLink>
+                        <NavLink href="/admin/system-logs" class="rl-app-nav-link">
+                            <i class="bi bi-activity" aria-hidden="true"></i>
+                            System logs
+                        </NavLink>
+                        <NavLink href="/admin/business-activity" class="rl-app-nav-link">
+                            <i class="bi bi-clock-history" aria-hidden="true"></i>
+                            Business activity
+                        </NavLink>
+                    }
+                </div>
+            </nav>
+        </header>
+    </Authorized>
+</AuthorizeView>
+
+<main id="main-content" class="rl-app-main">
     @Body
 </main>
 

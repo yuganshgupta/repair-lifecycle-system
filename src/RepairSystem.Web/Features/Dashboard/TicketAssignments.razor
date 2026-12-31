@@ -3,113 +3,410 @@
 @rendermode InteractiveServer
 @using System.Net.Http.Headers
 @using System.Text.Json
+@using RepairSystem.Web.Features.Dashboard
 @inject IHttpClientFactory HttpClientFactory
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IApiTokenSessionStore TokenStore
 
 <PageTitle>Ticket Assignment Management</PageTitle>
-<div class="container mt-4 mb-5">
-    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+
+<div class="container rl-page rl-ticket-assignments-page mt-4 mb-5">
+    <header class="rl-page-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
         <div>
-            <h1 class="mb-1">Ticket Assignment Management</h1>
-            <p class="text-muted mb-0">Claim or transfer active tickets without resetting repair progress.</p>
+            <h1 class="rl-page-title mb-1">Ticket Assignment Management</h1>
+            @if (_roleResolved)
+            {
+                <p class="text-muted mb-0">
+                    @(_isAdmin
+                        ? "Review active assignments and reassign tickets when needed."
+                        : "Claim available repair work or transfer tickets already assigned to you.")
+                </p>
+            }
         </div>
-        <div class="d-flex gap-2">
-            <button class="btn btn-outline-primary" disabled="@_busy" @onclick="RefreshAsync">Refresh</button>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary" disabled="@(!_roleResolved || _busy)" @onclick="RefreshAsync">
+                @if (_isLoading)
+                {
+                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                    <span>Refreshing...</span>
+                }
+                else
+                {
+                    <span>Refresh</span>
+                }
+            </button>
             <a class="btn btn-outline-secondary" href="/dashboard">Dashboard</a>
         </div>
-    </div>
-    @if (_error is not null)
-    {
-        <div class="alert alert-danger" role="alert">@_error</div>
-    }
+    </header>
+
     @if (_message is not null)
     {
         <div class="alert alert-success" role="status">@_message</div>
     }
-    @if (_busy)
+
+    @if (_error is not null && _board is not null)
     {
-        <p class="text-muted">Loading or saving...</p>
+        <div class="alert alert-danger" role="alert">@_error</div>
     }
-    @if (_board is not null)
+
+    @if (!_roleResolved)
     {
-        <h4>@(_board.IsAdmin ? "Active assigned tickets" : "Available and my active tickets")</h4>
-        @if (_board.IsAdmin)
+        <div class="card">
+            <div class="card-body text-center py-5">
+                <span class="spinner-border text-primary" role="status" aria-label="Loading"></span>
+                <p class="text-muted mt-3 mb-0">Loading ticket assignment board...</p>
+            </div>
+        </div>
+    }
+    else if (_isAdmin)
+    {
+        @if (_board is null)
         {
-            <p><a href="/admin/assignments">Assign new submitted complaints</a></p>
-        }
-        else
-        {
-            <p><a href="/dashboard">My assigned repairs</a></p>
-        }
-        @if (_board.Tickets.Count == 0)
-        {
-            <p class="text-muted">No eligible tickets found.</p>
-        }
-        @foreach (var ticket in _board.Tickets)
-        {
-            <div class="card mb-3" @key="ticket.ComplaintId">
-                <div class="card-body">
-                    <h5>@ticket.TicketNumber</h5>
-                    <p>@ticket.Device — <strong>@ticket.Status</strong></p>
-                    @if (ticket.AssignedTechnicianId is null)
+            <div class="card">
+                <div class="card-body text-center py-5">
+                    @if (_isLoading)
                     {
-                        <button class="btn btn-primary" disabled="@_busy" @onclick="() => ClaimAsync(ticket)">Claim ticket</button>
+                        <span class="spinner-border text-primary" role="status" aria-label="Loading"></span>
+                        <p class="text-muted mt-3 mb-0">Loading active assigned tickets...</p>
                     }
                     else
                     {
-                        <p>Current technician: @ticket.AssignedTechnicianName</p>
-                        <p><a href="@($"/repair/{ticket.ComplaintId}")">View quotation and evidence</a></p>
-                        <fieldset disabled="@_busy">
-                            <label class="form-label" for="@($"target-{ticket.ComplaintId}")">New technician</label>
-                            <select id="@($"target-{ticket.ComplaintId}")" class="form-select mb-2" @bind="ticket.TargetId">
-                                <option value="0">Choose technician</option>
-                                @foreach (var tech in _board.Technicians.Where(t => t.UserId != ticket.AssignedTechnicianId))
-                                {
-                                    <option value="@tech.UserId">@tech.FullName</option>
-                                }
-                            </select>
-                            <label class="form-label" for="@($"reason-{ticket.ComplaintId}")">Reason</label>
-                            <textarea id="@($"reason-{ticket.ComplaintId}")" class="form-control mb-2" rows="2" maxlength="500" @bind="ticket.Reason" @bind:event="oninput"></textarea>
-                            <button class="btn btn-outline-primary" disabled="@(ticket.TargetId <= 0 || string.IsNullOrWhiteSpace(ticket.Reason))" @onclick="() => MoveAsync(ticket)">
-                                @(_board.IsAdmin ? "Reassign ticket" : "Transfer ticket")
-                            </button>
-                        </fieldset>
+                        <p class="mb-3" role="alert">@(_error ?? "The assignment board could not be loaded.")</p>
+                        <button type="button" class="btn btn-outline-primary" disabled="@_busy" @onclick="RefreshAsync">Retry</button>
                     }
                 </div>
             </div>
         }
+        else
+        {
+            <div class="rl-page-section-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <h2 class="h4 mb-1">Active assigned tickets</h2>
+                    <p class="text-muted mb-0">Review active ownership and reassign work when required.</p>
+                </div>
+                <a class="btn btn-outline-primary" href="/admin/assignments">Assign new submitted complaints</a>
+            </div>
+
+            @if (_board.Tickets.Count == 0)
+            {
+                <div class="card">
+                    <div class="card-body text-center py-5">
+                        <h3 class="h5">No active assigned tickets</h3>
+                        <p class="text-muted mb-0">Active assignments will appear here.</p>
+                    </div>
+                </div>
+            }
+            else
+            {
+                @foreach (var ticket in _board.Tickets)
+                {
+                    <div class="card mb-3" @key="ticket.ComplaintId">
+                        <div class="card-body">
+                            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+                                <div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <h3 class="h6 mb-0">@ticket.TicketNumber</h3>
+                                        <span class="badge text-bg-secondary">@ticket.Status</span>
+                                    </div>
+                                    <p class="mb-1">@ticket.Device</p>
+                                    <p class="small text-muted mb-0">Current technician: @ticket.AssignedTechnicianName</p>
+                                </div>
+                                <a class="btn btn-outline-secondary btn-sm" href="@($"/repair/{ticket.ComplaintId}")">
+                                    View quotation and evidence
+                                </a>
+                            </div>
+                            <fieldset disabled="@_busy" class="border-top pt-3">
+                                <div class="row g-3 align-items-end">
+                                    <div class="col-12 col-lg-4">
+                                        <label class="form-label" for="@($"target-{ticket.ComplaintId}")">New technician</label>
+                                        <select id="@($"target-{ticket.ComplaintId}")" class="form-select" @bind="ticket.TargetId">
+                                            <option value="0">Choose technician</option>
+                                            @foreach (var tech in _board!.Technicians.Where(t => t.UserId != ticket.AssignedTechnicianId))
+                                            {
+                                                <option value="@tech.UserId">@tech.FullName</option>
+                                            }
+                                        </select>
+                                    </div>
+                                    <div class="col-12 col-lg-5">
+                                        <label class="form-label" for="@($"reason-{ticket.ComplaintId}")">Reason</label>
+                                        <textarea id="@($"reason-{ticket.ComplaintId}")" class="form-control" rows="2" maxlength="500"
+                                                  @bind="ticket.Reason" @bind:event="oninput"></textarea>
+                                    </div>
+                                    <div class="col-12 col-lg-3 d-grid">
+                                        <button type="button" class="btn btn-outline-primary"
+                                                disabled="@(ticket.TargetId <= 0 || string.IsNullOrWhiteSpace(ticket.Reason) || _busy)"
+                                                @onclick="() => MoveAsync(ticket)">
+                                            @if (_busy && _activeComplaintId == ticket.ComplaintId)
+                                            {
+                                                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                                                <span>Reassigning...</span>
+                                            }
+                                            else
+                                            {
+                                                <span>Reassign ticket</span>
+                                            }
+                                        </button>
+                                    </div>
+                                </div>
+                            </fieldset>
+                        </div>
+                    </div>
+                }
+            }
+        }
+    }
+    else
+    {
+        <div class="rl-page-section-header d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
+            <div>
+                <h2 class="h4 mb-1">Your ticket queue</h2>
+                <p class="text-muted mb-0">Available work and your active assignments are kept separate.</p>
+            </div>
+            <a class="btn btn-outline-secondary btn-sm" href="/dashboard">View my repair workflow</a>
+        </div>
+
+        <div role="group" class="nav nav-tabs" aria-label="Technician ticket categories">
+            <button id="available-ticket-tab" type="button"
+                    class="nav-link @(_activeTab == TicketTab.Available ? "active" : "")"
+                    aria-pressed="@(_activeTab == TicketTab.Available ? "true" : "false")"
+                    aria-controls="available-ticket-panel"
+                    @onclick="() => SelectTab(TicketTab.Available)">
+                Available Tickets
+                <span class="badge rounded-pill text-bg-secondary ms-1">@(_board is null ? "\u2014" : _availableTickets.Count.ToString())</span>
+            </button>
+            <button id="my-assigned-ticket-tab" type="button"
+                    class="nav-link @(_activeTab == TicketTab.Assigned ? "active" : "")"
+                    aria-pressed="@(_activeTab == TicketTab.Assigned ? "true" : "false")"
+                    aria-controls="my-assigned-ticket-panel"
+                    @onclick="() => SelectTab(TicketTab.Assigned)">
+                My Assigned Tickets
+                <span class="badge rounded-pill text-bg-secondary ms-1">@(_board is null ? "\u2014" : _myAssignedTickets.Count.ToString())</span>
+            </button>
+        </div>
+
+        <div class="tab-content border border-top-0 rounded-bottom p-3 p-md-4">
+            <section id="available-ticket-panel" aria-labelledby="available-ticket-tab"
+                     hidden="@(_activeTab != TicketTab.Available)">
+                <div class="rl-page-section-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h3 class="h5 mb-1">Available Tickets</h3>
+                        <p class="text-muted mb-0">Unassigned submitted complaints that you can claim.</p>
+                    </div>
+                    <span class="badge text-bg-light border">@(_board is null ? "\u2014" : _availableTickets.Count.ToString() + " available")</span>
+                </div>
+
+                @if (_isLoading)
+                {
+                    <div class="text-center text-muted py-4">
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-label="Loading"></span>
+                        Loading available tickets...
+                    </div>
+                }
+                else if (_board is null)
+                {
+                    <div class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2" role="alert">
+                        <span>@(_error ?? "Available tickets could not be loaded.")</span>
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick="RefreshAsync">Retry</button>
+                    </div>
+                }
+                else if (_availableTickets.Count == 0)
+                {
+                    <div class="text-center py-5">
+                        <h4 class="h6">No available tickets</h4>
+                        <p class="text-muted mb-0">New submitted complaints will appear here when they are ready to be claimed.</p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var ticket in _availableTickets)
+                    {
+                        <div class="card mb-3" @key="ticket.ComplaintId">
+                            <div class="card-body d-flex flex-column flex-lg-row justify-content-between gap-3">
+                                <div>
+                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                        <h4 class="h6 mb-0">@ticket.TicketNumber</h4>
+                                        <span class="badge text-bg-info">@ticket.Status</span>
+                                    </div>
+                                    <p class="mb-0">@ticket.Device</p>
+                                </div>
+                                <div class="d-flex align-items-center">
+                                    <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="() => ClaimAsync(ticket)">
+                                        @if (_busy && _activeComplaintId == ticket.ComplaintId)
+                                        {
+                                            <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                                            <span>Claiming...</span>
+                                        }
+                                        else
+                                        {
+                                            <span>Claim ticket</span>
+                                        }
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    }
+                }
+            </section>
+
+            <section id="my-assigned-ticket-panel" aria-labelledby="my-assigned-ticket-tab"
+                     hidden="@(_activeTab != TicketTab.Assigned)">
+                <div class="rl-page-section-header d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <h3 class="h5 mb-1">My Assigned Tickets</h3>
+                        <p class="text-muted mb-0">Active complaints currently assigned to your account.</p>
+                    </div>
+                    <span class="badge text-bg-light border">@(_board is null ? "\u2014" : _myAssignedTickets.Count.ToString() + " assigned")</span>
+                </div>
+
+                @if (_isLoading)
+                {
+                    <div class="text-center text-muted py-4">
+                        <span class="spinner-border spinner-border-sm me-2" role="status" aria-label="Loading"></span>
+                        Loading your assigned tickets...
+                    </div>
+                }
+                else if (_board is null)
+                {
+                    <div class="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2" role="alert">
+                        <span>@(_error ?? "Your assigned tickets could not be loaded.")</span>
+                        <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_busy" @onclick="RefreshAsync">Retry</button>
+                    </div>
+                }
+                else if (_myAssignedTickets.Count == 0)
+                {
+                    <div class="text-center py-5">
+                        <h4 class="h6">You have no active assigned tickets</h4>
+                        <p class="text-muted mb-0">Tickets you claim or receive through a transfer will appear here.</p>
+                    </div>
+                }
+                else
+                {
+                    @foreach (var ticket in _myAssignedTickets)
+                    {
+                        <div class="card mb-3" @key="ticket.ComplaintId">
+                            <div class="card-body">
+                                <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+                                    <div>
+                                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                                            <h4 class="h6 mb-0">@ticket.TicketNumber</h4>
+                                            <span class="badge text-bg-secondary">@ticket.Status</span>
+                                        </div>
+                                        <p class="mb-1">@ticket.Device</p>
+                                        <p class="small text-muted mb-0">Assigned to you</p>
+                                    </div>
+                                    <a class="btn btn-outline-secondary btn-sm" href="@($"/repair/{ticket.ComplaintId}")">
+                                        View quotation and evidence
+                                    </a>
+                                </div>
+                                <fieldset disabled="@_busy" class="border-top pt-3">
+                                    <div class="row g-3 align-items-end">
+                                        <div class="col-12 col-lg-4">
+                                            <label class="form-label" for="@($"target-{ticket.ComplaintId}")">New technician</label>
+                                            <select id="@($"target-{ticket.ComplaintId}")" class="form-select" @bind="ticket.TargetId">
+                                                <option value="0">Choose technician</option>
+                                                @foreach (var tech in _board!.Technicians.Where(t => t.UserId != ticket.AssignedTechnicianId))
+                                                {
+                                                    <option value="@tech.UserId">@tech.FullName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                        <div class="col-12 col-lg-5">
+                                            <label class="form-label" for="@($"reason-{ticket.ComplaintId}")">Reason</label>
+                                            <textarea id="@($"reason-{ticket.ComplaintId}")" class="form-control" rows="2" maxlength="500"
+                                                      @bind="ticket.Reason" @bind:event="oninput"></textarea>
+                                        </div>
+                                        <div class="col-12 col-lg-3 d-grid">
+                                            <button type="button" class="btn btn-outline-primary"
+                                                    disabled="@(ticket.TargetId <= 0 || string.IsNullOrWhiteSpace(ticket.Reason) || _busy)"
+                                                    @onclick="() => MoveAsync(ticket)">
+                                                @if (_busy && _activeComplaintId == ticket.ComplaintId)
+                                                {
+                                                    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                                                    <span>Transferring...</span>
+                                                }
+                                                else
+                                                {
+                                                    <span>Transfer ticket</span>
+                                                }
+                                            </button>
+                                        </div>
+                                    </div>
+                                </fieldset>
+                            </div>
+                        </div>
+                    }
+                }
+            </section>
+        </div>
     }
 </div>
 
 @code {
     private Board? _board;
+    private IReadOnlyList<Ticket> _availableTickets = [];
+    private IReadOnlyList<Ticket> _myAssignedTickets = [];
     private bool _busy;
-    private string? _error, _message;
+    private bool _isLoading = true;
+    private bool _isAdmin;
+    private bool _roleResolved;
+    private int? _activeComplaintId;
+    private string? _error;
+    private string? _message;
+    private TicketTab _activeTab = TicketTab.Available;
     private const string Api = "api/ticket-assignments";
 
-    protected override Task OnInitializedAsync() => RefreshAsync();
-    private Task RefreshAsync() => RunAsync(LoadAsync);
+    protected override async Task OnInitializedAsync()
+    {
+        var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+        _isAdmin = auth.User.IsInRole("Admin");
+        _roleResolved = true;
+        await RefreshAsync();
+    }
+
+    private void SelectTab(TicketTab tab) => _activeTab = tab;
+
+    private Task RefreshAsync() => RunAsync(LoadAsync, showLoading: true);
 
     private async Task LoadAsync(HttpClient client)
     {
         using var response = await client.GetAsync(Api);
         await EnsureSuccessAsync(response);
-        _board = await response.Content.ReadFromJsonAsync<Board>() ??
+        var board = await response.Content.ReadFromJsonAsync<Board>() ??
             throw new InvalidOperationException("Invalid assignment response.");
+
+        _board = board;
+        _isAdmin = board.IsAdmin;
+        if (board.IsAdmin)
+        {
+            _availableTickets = [];
+            _myAssignedTickets = [];
+            return;
+        }
+
+        // The API query already restricts this response to unassigned Submitted tickets
+        // and active tickets assigned to the authenticated Technician. This is only UI grouping.
+        var groups = TicketAssignmentGrouping.Split(board.Tickets, ticket => ticket.AssignedTechnicianId);
+        _availableTickets = groups.AvailableTickets;
+        _myAssignedTickets = groups.AssignedTickets;
     }
 
     private Task ClaimAsync(Ticket ticket) => RunAsync(async client =>
     {
+        _activeComplaintId = ticket.ComplaintId;
         using var response = await client.PostAsync($"{Api}/{ticket.ComplaintId}/claim", null);
         await EnsureSuccessAsync(response);
-        _message = "Ticket claimed successfully.";
+        _message = $"{ticket.TicketNumber} was claimed successfully.";
         _board = null;
+        _availableTickets = [];
+        _myAssignedTickets = [];
+        _isLoading = true;
+        _activeTab = TicketTab.Assigned;
         await LoadAsync(client);
     });
 
     private Task MoveAsync(Ticket ticket) => RunAsync(async client =>
     {
+        _activeComplaintId = ticket.ComplaintId;
         using var response = await client.PostAsJsonAsync($"{Api}/{ticket.ComplaintId}/move", new
         {
             TechnicianId = ticket.TargetId,
@@ -117,17 +414,33 @@
             Reason = ticket.Reason
         });
         await EnsureSuccessAsync(response);
-        _message = "Assignment changed successfully.";
+        _message = _isAdmin
+            ? $"{ticket.TicketNumber} was reassigned successfully."
+            : $"{ticket.TicketNumber} was transferred successfully.";
         _board = null;
+        _availableTickets = [];
+        _myAssignedTickets = [];
+        _isLoading = true;
         await LoadAsync(client);
+        if (!_isAdmin)
+            _activeTab = TicketTab.Assigned;
     });
 
-    private async Task RunAsync(Func<HttpClient, Task> operation)
+    private async Task RunAsync(Func<HttpClient, Task> operation, bool showLoading = false)
     {
         if (_busy) return;
         _busy = true;
         _error = null;
         _message = null;
+        _activeComplaintId = null;
+        if (showLoading)
+        {
+            _isLoading = true;
+            _board = null;
+            _availableTickets = [];
+            _myAssignedTickets = [];
+        }
+
         try
         {
             var auth = await AuthenticationStateProvider.GetAuthenticationStateAsync();
@@ -136,18 +449,26 @@
                 session is null || session.AccessTokenExpiresAtUtc <= DateTimeOffset.UtcNow)
             {
                 _board = null;
-                _error = "Please sign out and sign in again.";
+                _availableTickets = [];
+                _myAssignedTickets = [];
+                _error = "Your session is unavailable or expired. Please sign in again.";
                 return;
             }
+
             using var client = HttpClientFactory.CreateClient("RepairApi");
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
             await operation(client);
         }
         catch (InvalidOperationException ex) { _error = ex.Message; }
         catch (HttpRequestException) { _error = "Could not contact the API. Refresh before retrying."; }
-        catch (TaskCanceledException) { _error = "Request timed out. Refresh before retrying."; }
-        catch (JsonException) { _error = "Invalid API response."; }
-        finally { _busy = false; }
+        catch (TaskCanceledException) { _error = "The request timed out. Refresh before retrying."; }
+        catch (JsonException) { _error = "The API returned an invalid response."; }
+        finally
+        {
+            _busy = false;
+            _isLoading = false;
+            _activeComplaintId = null;
+        }
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response)
@@ -164,6 +485,8 @@
         catch (JsonException) { }
         throw new InvalidOperationException(message);
     }
+
+    private enum TicketTab { Available, Assigned }
 
     public sealed record Board(bool IsAdmin, List<Ticket> Tickets, List<Technician> Technicians);
     public sealed record Technician(int UserId, string FullName);

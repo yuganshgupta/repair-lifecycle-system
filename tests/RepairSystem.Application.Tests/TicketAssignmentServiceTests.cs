@@ -112,12 +112,47 @@ public class TicketAssignmentServiceTests
         Assert.AreEqual(0, repo.SaveCount);
     }
 
+    [TestMethod]
+    public async Task Board_TechnicianQueryUsesAuthenticatedTechnicianId()
+    {
+        var repo = new Fake();
+        var board = await new TicketAssignmentService(repo).GetBoardAsync(20, Ct);
+
+        Assert.IsFalse(board.IsAdmin);
+        Assert.AreEqual<int?>(20, repo.LastBoardTechnicianId);
+        Assert.AreEqual(1, repo.BoardCalls);
+    }
+
+    [TestMethod]
+    public async Task Board_AdminQueryUsesUnfilteredAssignedTicketMode()
+    {
+        var repo = new Fake();
+        var board = await new TicketAssignmentService(repo).GetBoardAsync(30, Ct);
+
+        Assert.IsTrue(board.IsAdmin);
+        Assert.IsNull(repo.LastBoardTechnicianId);
+        Assert.AreEqual(1, repo.BoardCalls);
+    }
+
+    [TestMethod]
+    public async Task Board_InactiveActorCannotReadAssignmentBoard()
+    {
+        var repo = new Fake();
+        var ex = await Assert.ThrowsExactlyAsync<WorkflowException>(
+            () => new TicketAssignmentService(repo).GetBoardAsync(22, Ct));
+
+        Assert.AreEqual(WorkflowError.Forbidden, ex.Error);
+        Assert.AreEqual(0, repo.BoardCalls);
+    }
+
     private sealed class Fake : ITicketAssignmentRepository
     {
         public Complaint Ticket { get; }
         public ComplaintStatusHistory? History { get; private set; }
         public BusinessActivityEvent? Activity { get; private set; }
         public int SaveCount { get; private set; }
+        public int? LastBoardTechnicianId { get; private set; }
+        public int BoardCalls { get; private set; }
         public int TransactionCount { get; private set; }
         private bool _inWrite;
         public async Task ExecuteWriteAsync(Func<Task> operation, CancellationToken ct)
@@ -140,7 +175,12 @@ public class TicketAssignmentServiceTests
         });
         public Task<Complaint?> GetComplaintAsync(int id, CancellationToken ct) => Task.FromResult<Complaint?>(id == 101 ? Ticket : null);
         public Task<IReadOnlyList<AssignmentTechnicianDto>> GetTechniciansAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<AssignmentTechnicianDto>>([]);
-        public Task<IReadOnlyList<AssignmentTicketDto>> GetBoardAsync(int? id, CancellationToken ct) => Task.FromResult<IReadOnlyList<AssignmentTicketDto>>([]);
+        public Task<IReadOnlyList<AssignmentTicketDto>> GetBoardAsync(int? id, CancellationToken ct)
+        {
+            LastBoardTechnicianId = id;
+            BoardCalls++;
+            return Task.FromResult<IReadOnlyList<AssignmentTicketDto>>([]);
+        }
         public Task SaveAsync(ComplaintStatusHistory? history, BusinessActivityEvent activity, CancellationToken ct)
         {
             Assert.IsTrue(_inWrite);

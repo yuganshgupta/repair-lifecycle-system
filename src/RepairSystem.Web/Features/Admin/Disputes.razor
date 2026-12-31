@@ -5,10 +5,14 @@
 @inject ServiceManagementClient Api
 
 <PageTitle>Repair Disputes</PageTitle>
-<div class="container mt-4 mb-5">
-    <h1>Repair Disputes</h1>
-    <a href="/dashboard" class="btn btn-outline-secondary mb-3">Back to dashboard</a>
-    <p>Open disputes appear first. Review repair details before recording a resolution.</p>
+<div class="container rl-page rl-admin-page mt-4 mb-5">
+    <header class="rl-page-header">
+        <div>
+            <p class="rl-page-eyebrow">ADMINISTRATION</p>
+            <h1 class="rl-page-title">Repair Disputes</h1>
+            <p class="rl-page-description">Open disputes appear first. Review repair details before recording a resolution.</p>
+        </div>
+    </header>
     @if (_error is not null) { <div class="alert alert-danger">@_error</div> }
     <div class="d-flex gap-2 mb-3">
         <button class="btn btn-outline-primary" disabled="@_busy" @onclick="() => LoadAsync(_page)">Refresh</button>

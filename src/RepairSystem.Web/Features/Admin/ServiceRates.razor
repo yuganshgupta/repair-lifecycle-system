@@ -5,10 +5,14 @@
 @inject ServiceManagementClient Api
 
 <PageTitle>Service Rates</PageTitle>
-<div class="container mt-4 mb-5">
-    <h1>Service Rate Management</h1>
-    <a href="/dashboard" class="btn btn-outline-secondary mb-3">Back to dashboard</a>
-    <p>These settings apply to new quotations. Previously submitted quotations keep their original prices.</p>
+<div class="container rl-page rl-admin-page mt-4 mb-5">
+    <header class="rl-page-header">
+        <div>
+            <p class="rl-page-eyebrow">ADMINISTRATION</p>
+            <h1 class="rl-page-title">Service Rate Management</h1>
+            <p class="rl-page-description">These settings apply to new quotations. Previously submitted quotations keep their original prices.</p>
+        </div>
+    </header>
     @if (_error is not null) { <div class="alert alert-danger">@_error</div> }
     @if (_message is not null) { <div class="alert alert-success">@_message</div> }
     <button class="btn btn-outline-primary mb-3" disabled="@_busy" @onclick="LoadAsync">Refresh</button>

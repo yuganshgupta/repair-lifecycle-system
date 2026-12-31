@@ -25,35 +25,13 @@
                 <header class="rl-dashboard-header">
                     <div class="rl-dashboard-header-main">
                         <div>
-                            <h1>Dashboard</h1>
+                            <h1 class="rl-page-title">Dashboard</h1>
                             <p class="rl-dashboard-subtitle">
                                 Welcome, @authState.User.Identity?.Name.
                             </p>
                         </div>
 
-                        <div class="rl-dashboard-header-actions">
 
-                            <span class="rl-dashboard-role-badge">
-                                @(authState.User.FindFirst(
-                                    System.Security.Claims.ClaimTypes.Role)?.Value)
-                            </span>
-
-                            <form method="post"
-                                  action="/auth/logout"
-                                  class="m-0">
-
-                                <AntiforgeryToken />
-
-                                <button type="submit"
-                                        class="btn btn-outline-secondary rl-dashboard-signout">
-                                    <i class="bi bi-box-arrow-right me-1"
-                                       aria-hidden="true"></i>
-                                    Sign out
-                                </button>
-
-                            </form>
-
-                        </div>
                     </div>
                 </header>
 

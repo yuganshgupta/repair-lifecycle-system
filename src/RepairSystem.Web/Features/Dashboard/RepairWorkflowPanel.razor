@@ -9,17 +9,20 @@
 @inject IApiTokenSessionStore TokenStore
 @inject IJSRuntime JS
 
-<div class="container mt-4 mb-5">
+<div class="container rl-page rl-workflow-page mt-4 mb-5">
 
-    <div class="d-flex justify-content-between
-        align-items-center mb-4">
-        <h1>Repair Details</h1>
+    <header class="rl-page-header d-flex justify-content-between flex-wrap
+        align-items-center gap-3 mb-4">
+        <div>
+            <p class="rl-page-eyebrow">REPAIR WORKFLOW</p>
+            <h1 class="rl-page-title">Repair Details</h1>
+        </div>
 
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-outline-secondary" disabled="@_busy" @onclick="RefreshAsync">Refresh</button>
             <a class="btn btn-outline-primary" href="/dashboard">Back</a>
         </div>
-    </div>
+    </header>
 
     @if (!string.IsNullOrWhiteSpace(_error))
     {
@@ -44,7 +47,7 @@
 
     @if (_view is not null)
     {
-        <div class="card mb-4">
+        <div class="card rl-workflow-card mb-4">
             <div class="card-body">
                 <h4>@_view.TicketNumber</h4>
                 <a class="btn btn-outline-primary float-end" data-enhance-nav="false" href="@($"/repair-report/{ComplaintId}")">Download PDF report</a>
@@ -61,7 +64,7 @@
             </div>
         </div>
 
-        <div class="card mb-4">
+        <div class="card rl-workflow-card mb-4">
             <div class="card-body">
                 <h4>Photographic Evidence</h4>
 
@@ -165,7 +168,7 @@
             </div>
         </div>
 
-        <div class="card mb-4">
+        <div class="card rl-workflow-card mb-4">
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
                     <div>
@@ -234,7 +237,7 @@
         {
             var quote = _view.Quote;
 
-            <div class="card mb-4">
+            <div class="card rl-workflow-card mb-4">
                 <div class="card-body">
                     <h4>Repair Quotation</h4>
 
